@@ -1,58 +1,47 @@
-"""Typed exceptions for the Traffora-AI Central Orchestrator.
-
-Every exception carries a stable ``code`` so the FastAPI layer (or a CLI) can
-map failures to responses without string matching. ``to_dict()`` returns a
-JSON-ready payload, mirroring the convention already used by the three agents.
-"""
+"""Orchestrator exceptions. Every error carries a stable machine-readable ``code``."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 
 class OrchestratorError(Exception):
-    """Base class for every orchestrator failure."""
+    """Base class for all orchestrator errors."""
 
-    code: str = "ORCHESTRATOR_ERROR"
-
-    def __init__(self, message: str, *, code: Optional[str] = None,
-                 details: Optional[Dict[str, Any]] = None) -> None:
-        super().__init__(message)
-        self.message = message
-        if code is not None:
-            self.code = code
-        self.details = details or {}
+    code = "ORCHESTRATOR_ERROR"
 
     def to_dict(self) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {"status": "error", "code": self.code,
-                                   "message": self.message}
-        if self.details:
-            payload["details"] = self.details
-        return payload
-
-
-class ConfigurationError(OrchestratorError):
-    """Invalid or missing orchestrator configuration."""
-
-    code = "CONFIGURATION_ERROR"
+        return {"status": "error", "code": self.code, "message": str(self)}
 
 
 class AgentInitializationError(OrchestratorError):
-    """An agent adapter could not be initialised."""
+    """An agent could not be created or bound to the shared simulation."""
 
-    code = "AGENT_INIT_ERROR"
+    code = "AGENT_INIT_FAILED"
 
 
-class AgentNotFoundError(OrchestratorError):
-    """A requested agent is not registered."""
+class AgentUnavailableError(OrchestratorError):
+    """An agent was requested but is not registered or not available."""
 
-    code = "AGENT_NOT_FOUND"
+    code = "AGENT_UNAVAILABLE"
+
+
+class AgentCallError(OrchestratorError):
+    """An agent returned an error envelope or raised during a call."""
+
+    code = "AGENT_CALL_FAILED"
 
 
 class SimulationError(OrchestratorError):
-    """Base class for simulation problems."""
+    """Base class for simulation-related failures."""
 
     code = "SIMULATION_ERROR"
+
+
+class SimulationConnectionError(SimulationError):
+    """SUMO could not be started or the TraCI connection was lost."""
+
+    code = "SIMULATION_CONNECTION"
 
 
 class SimulationNotRunningError(SimulationError):
@@ -61,37 +50,31 @@ class SimulationNotRunningError(SimulationError):
     code = "SIMULATION_NOT_RUNNING"
 
 
-class SimulationStartError(SimulationError):
-    """SUMO could not be started."""
+class SimulationEndedError(SimulationError):
+    """The simulation reached its end time or SUMO terminated."""
 
-    code = "SIMULATION_START_ERROR"
-
-
-class EventValidationError(OrchestratorError):
-    """An event payload is malformed or inconsistent."""
-
-    code = "EVENT_VALIDATION_ERROR"
+    code = "SIMULATION_ENDED"
 
 
-class DuplicateEventError(OrchestratorError):
-    """The same event was already published inside the dedupe window."""
+class DirectSignalControlBlockedError(OrchestratorError):
+    """An agent tried to write to a traffic light outside the validated path."""
 
-    code = "DUPLICATE_EVENT"
-
-
-class SafetyViolationError(OrchestratorError):
-    """A signal action violates a hard safety rule."""
-
-    code = "SAFETY_VIOLATION"
+    code = "DIRECT_SIGNAL_CONTROL_BLOCKED"
 
 
-class DecisionError(OrchestratorError):
-    """The decision engine could not produce a decision."""
+class UnsafeActionError(OrchestratorError):
+    """An action was applied without validation, or failed validation."""
 
-    code = "DECISION_ERROR"
+    code = "UNSAFE_ACTION"
 
 
-class SharedStateError(OrchestratorError):
-    """Shared state was accessed in an invalid way."""
+class InvalidEventError(OrchestratorError):
+    """An event failed validation."""
 
-    code = "SHARED_STATE_ERROR"
+    code = "INVALID_EVENT"
+
+
+class SchemaConversionError(OrchestratorError):
+    """An agent output could not be converted to the orchestrator schemas."""
+
+    code = "SCHEMA_CONVERSION_FAILED"

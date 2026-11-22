@@ -1,246 +1,121 @@
-"""Thread-safe shared state for the orchestrator.
+"""Centralised, thread-safe shared state.
 
-The state object is deliberately *not* a module-level global: the orchestrator
-owns exactly one instance and passes it to the modules that need it. A single
-re-entrant lock protects every read and write, so the FastAPI layer can poll
-state while the simulation loop is running.
+One instance per orchestrator (no module-level globals). Readers always get deep copies, so
+nothing outside this class can mutate the live state by accident. Writers are the orchestrator's
+``update_*`` calls, one per agent output.
 """
 
 from __future__ import annotations
 
-import logging
 import threading
 from collections import deque
-from typing import Deque, Dict, Iterable, List, Optional
+from datetime import datetime, timezone
+from typing import Deque, Dict, List, Optional
 
-from .exceptions import SharedStateError
 from .schemas import (
+    AgentName,
     AgentStatus,
     CityState,
     EmergencyEvent,
+    EmergencyPhase,
     OrchestratorDecision,
     ParkingState,
-    SystemMetrics,
     TrafficState,
 )
 
-logger = logging.getLogger(__name__)
-
 
 class SharedState:
-    """Latest known traffic, emergency, parking, agent and decision state."""
+    """Latest traffic, emergency and parking picture plus agent health and recent decisions."""
 
-    def __init__(self, decision_history_size: int = 500) -> None:
-        if decision_history_size < 1:
-            raise SharedStateError("decision_history_size must be >= 1")
+    def __init__(self, decision_history: int = 500) -> None:
         self._lock = threading.RLock()
+        self._sim_time_s = 0.0
+        self._running = False
         self._traffic: Optional[TrafficState] = None
         self._parking: Optional[ParkingState] = None
         self._emergencies: Dict[str, EmergencyEvent] = {}
         self._agents: Dict[str, AgentStatus] = {}
-        self._decisions: Deque[OrchestratorDecision] = deque(maxlen=decision_history_size)
-        self._latest_decision: Optional[OrchestratorDecision] = None
-        self._sim_time_s: float = 0.0
-        self._metrics = SystemMetrics()
-        self._metric_samples: Dict[str, List[float]] = {
-            "waiting_time": [],
-            "queue_length": [],
-            "travel_time": [],
-        }
-        self._latencies: List[float] = []
+        self._locked: List[str] = []
+        self._decisions: Deque[OrchestratorDecision] = deque(maxlen=decision_history)
 
-    # ------------------------------------------------------------------ #
-    # Writes
-    # ------------------------------------------------------------------ #
-    def set_simulation_time(self, timestamp_s: float) -> None:
+    # ----------------------------- writers ----------------------------- #
+    def set_simulation(self, sim_time_s: float, running: bool) -> None:
         with self._lock:
-            self._sim_time_s = max(self._sim_time_s, float(timestamp_s))
+            self._sim_time_s = max(0.0, float(sim_time_s))
+            self._running = bool(running)
 
-    def update_traffic(self, traffic: TrafficState) -> None:
-        if not isinstance(traffic, TrafficState):
-            raise SharedStateError("update_traffic expects a TrafficState")
+    def update_traffic(self, state: TrafficState) -> None:
         with self._lock:
-            self._traffic = traffic
-            self._sim_time_s = max(self._sim_time_s, traffic.timestamp_s)
+            self._traffic = state.model_copy(deep=True)
 
-    def update_parking(self, parking: ParkingState) -> None:
-        if not isinstance(parking, ParkingState):
-            raise SharedStateError("update_parking expects a ParkingState")
+    def update_parking(self, state: ParkingState) -> None:
         with self._lock:
-            self._parking = parking
-            self._sim_time_s = max(self._sim_time_s, parking.timestamp_s)
+            self._parking = state.model_copy(deep=True)
 
-    def upsert_emergency(self, event: EmergencyEvent) -> None:
-        if not isinstance(event, EmergencyEvent):
-            raise SharedStateError("upsert_emergency expects an EmergencyEvent")
+    def update_emergency(self, emergency: EmergencyEvent) -> None:
         with self._lock:
-            self._emergencies[event.vehicle_id] = event
-            self._sim_time_s = max(self._sim_time_s, event.timestamp_s)
+            self._emergencies[emergency.vehicle_id] = emergency.model_copy(deep=True)
 
     def remove_emergency(self, vehicle_id: str) -> None:
         with self._lock:
             self._emergencies.pop(vehicle_id, None)
 
-    def clear_emergencies(self) -> None:
+    def update_agent_status(self, status: AgentStatus) -> None:
         with self._lock:
-            self._emergencies.clear()
+            self._agents[status.agent.value] = status.model_copy(deep=True)
 
-    def set_agent_status(self, status: AgentStatus) -> None:
-        if not isinstance(status, AgentStatus):
-            raise SharedStateError("set_agent_status expects an AgentStatus")
+    def set_locked_junctions(self, junctions: List[str]) -> None:
         with self._lock:
-            self._agents[status.agent.value] = status
+            self._locked = list(junctions)
 
     def record_decision(self, decision: OrchestratorDecision) -> None:
-        if not isinstance(decision, OrchestratorDecision):
-            raise SharedStateError("record_decision expects an OrchestratorDecision")
         with self._lock:
-            self._decisions.append(decision)
-            self._latest_decision = decision
-            self._sim_time_s = max(self._sim_time_s, decision.timestamp_s)
-            # ``NO_ACTION`` is not an action: it must not inflate the counters.
-            if decision.decision_type.value != "NO_ACTION":
-                if decision.applied:
-                    self._metrics.accepted_decisions += 1
-                else:
-                    self._metrics.rejected_decisions += 1
-
-    def record_metric_sample(self, waiting_time_s: Optional[float] = None,
-                             queue_length_m: Optional[float] = None,
-                             travel_time_s: Optional[float] = None) -> None:
-        """Accumulate one measured sample (used for run averages)."""
-        with self._lock:
-            if waiting_time_s is not None and waiting_time_s >= 0:
-                self._metric_samples["waiting_time"].append(float(waiting_time_s))
-            if queue_length_m is not None and queue_length_m >= 0:
-                self._metric_samples["queue_length"].append(float(queue_length_m))
-            if travel_time_s is not None and travel_time_s >= 0:
-                self._metric_samples["travel_time"].append(float(travel_time_s))
-
-    def record_latency(self, latency_ms: float) -> None:
-        if latency_ms < 0:
-            return
-        with self._lock:
-            self._latencies.append(float(latency_ms))
-
-    def set_metric(self, name: str, value: Optional[float]) -> None:
-        """Set a scalar metric on :class:`SystemMetrics` by field name."""
-        with self._lock:
-            if not hasattr(self._metrics, name):
-                raise SharedStateError(f"Unknown metric: {name}")
-            setattr(self._metrics, name, value)
-
-    def increment_metric(self, name: str, amount: int = 1) -> None:
-        with self._lock:
-            if not hasattr(self._metrics, name):
-                raise SharedStateError(f"Unknown metric: {name}")
-            setattr(self._metrics, name, getattr(self._metrics, name) + amount)
-
-    def add_note(self, note: str) -> None:
-        with self._lock:
-            self._metrics.notes.append(note)
-
-    # ------------------------------------------------------------------ #
-    # Reads
-    # ------------------------------------------------------------------ #
-    def get_traffic(self) -> Optional[TrafficState]:
-        with self._lock:
-            return self._traffic
-
-    def get_parking(self) -> Optional[ParkingState]:
-        with self._lock:
-            return self._parking
-
-    def get_emergency_vehicles(self) -> List[EmergencyEvent]:
-        with self._lock:
-            return sorted(self._emergencies.values(), key=lambda e: e.vehicle_id)
-
-    def get_emergency(self, vehicle_id: str) -> Optional[EmergencyEvent]:
-        with self._lock:
-            return self._emergencies.get(vehicle_id)
-
-    def get_agent_statuses(self) -> List[AgentStatus]:
-        with self._lock:
-            return sorted(self._agents.values(), key=lambda s: s.agent.value)
-
-    def get_agent_status(self, agent: str) -> Optional[AgentStatus]:
-        with self._lock:
-            return self._agents.get(agent)
-
-    def get_latest_decision(self) -> Optional[OrchestratorDecision]:
-        with self._lock:
-            return self._latest_decision
-
-    def get_decisions(self, limit: Optional[int] = None) -> List[OrchestratorDecision]:
-        with self._lock:
-            items = list(self._decisions)
-        if limit is not None:
-            items = items[-limit:]
-        return items
-
-    @property
-    def simulation_time_s(self) -> float:
-        with self._lock:
-            return self._sim_time_s
-
-    def snapshot(self) -> CityState:
-        """A consistent copy of the whole city state."""
-        with self._lock:
-            # Deep copies: a caller that mutates the returned snapshot must not
-            # be able to corrupt the shared state behind everyone else's back.
-            return CityState(
-                timestamp_s=self._sim_time_s,
-                traffic=self._traffic.model_copy(deep=True) if self._traffic else None,
-                emergency_vehicles=[e.model_copy(deep=True) for e in
-                                    sorted(self._emergencies.values(),
-                                           key=lambda e: e.vehicle_id)],
-                parking=self._parking.model_copy(deep=True) if self._parking else None,
-                agents=[s.model_copy(deep=True) for s in
-                        sorted(self._agents.values(), key=lambda s: s.agent.value)],
-                latest_decision=(self._latest_decision.model_copy(deep=True)
-                                 if self._latest_decision else None),
-            )
-
-    def metrics(self) -> SystemMetrics:
-        """Averaged metrics plus the latest measured scalars."""
-        with self._lock:
-            metrics = self._metrics.model_copy(deep=True)
-            metrics.simulation_time_s = self._sim_time_s
-            for name, samples in self._metric_samples.items():
-                if samples:
-                    average = sum(samples) / len(samples)
-                    if name == "waiting_time":
-                        metrics.average_waiting_time_s = round(average, 3)
-                    elif name == "queue_length":
-                        metrics.average_queue_length_m = round(average, 3)
-                    elif name == "travel_time":
-                        metrics.average_travel_time_s = round(average, 3)
-            if self._latencies:
-                metrics.orchestrator_processing_latency_ms = round(
-                    sum(self._latencies) / len(self._latencies), 3)
-            if self._agents:
-                available = sum(1 for s in self._agents.values() if s.available)
-                metrics.agent_availability_pct = round(available / len(self._agents) * 100, 1)
-            return metrics
-
-    def agent_availability_pct(self) -> Optional[float]:
-        statuses = self.get_agent_statuses()
-        if not statuses:
-            return None
-        available = sum(1 for status in statuses if status.available)
-        return round(available / len(statuses) * 100, 1)
+            self._decisions.append(decision.model_copy(deep=True))
 
     def reset(self) -> None:
-        """Forget everything (used between comparison runs)."""
         with self._lock:
+            self._sim_time_s = 0.0
+            self._running = False
             self._traffic = None
             self._parking = None
             self._emergencies.clear()
             self._agents.clear()
+            self._locked = []
             self._decisions.clear()
-            self._latest_decision = None
-            self._sim_time_s = 0.0
-            self._metrics = SystemMetrics()
-            for samples in self._metric_samples.values():
-                samples.clear()
-            self._latencies.clear()
+
+    # ----------------------------- readers ----------------------------- #
+    def city_state(self) -> CityState:
+        with self._lock:
+            return CityState(
+                timestamp=datetime.now(timezone.utc),
+                sim_time_s=self._sim_time_s,
+                simulation_running=self._running,
+                traffic=self._traffic.model_copy(deep=True) if self._traffic else None,
+                emergencies=[e.model_copy(deep=True) for e in self._emergencies.values()],
+                parking=self._parking.model_copy(deep=True) if self._parking else None,
+                agents={k: v.model_copy(deep=True) for k, v in self._agents.items()},
+                locked_junctions=list(self._locked),
+                last_decision_id=self._decisions[-1].decision_id if self._decisions else None,
+            )
+
+    def agent_status(self, agent: AgentName) -> Optional[AgentStatus]:
+        with self._lock:
+            st = self._agents.get(agent.value)
+            return st.model_copy(deep=True) if st else None
+
+    def latest_decision(self) -> Optional[OrchestratorDecision]:
+        with self._lock:
+            return self._decisions[-1].model_copy(deep=True) if self._decisions else None
+
+    def decisions(self, limit: int = 50) -> List[OrchestratorDecision]:
+        with self._lock:
+            items = list(self._decisions)[-max(0, limit):]
+            return [d.model_copy(deep=True) for d in items]
+
+    def emergencies(self, include_arrived: bool = True) -> List[EmergencyEvent]:
+        with self._lock:
+            return [
+                e.model_copy(deep=True)
+                for e in self._emergencies.values()
+                if include_arrived or e.phase != EmergencyPhase.ARRIVED
+            ]

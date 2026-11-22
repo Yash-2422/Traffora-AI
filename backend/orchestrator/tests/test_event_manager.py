@@ -1,156 +1,91 @@
-"""Unit tests for the event manager."""
-
-from __future__ import annotations
-
 import pytest
 
 from backend.orchestrator.event_manager import EventManager
-from backend.orchestrator.exceptions import EventValidationError
-from backend.orchestrator.schemas import (
-    AgentName,
-    EventPriority,
-    EventStatus,
-    EventType,
-)
+from backend.orchestrator.exceptions import InvalidEventError
+from backend.orchestrator.schemas import AgentName, EventPriority, EventStatus, EventType, OrchestratorEvent
 
 
-def test_priority_is_derived_from_event_type():
-    assert EventManager.priority_for(EventType.EMERGENCY_DETECTED) is EventPriority.EMERGENCY
-    assert EventManager.priority_for(EventType.SIGNAL_PRIORITY_REQUEST) is EventPriority.EMERGENCY
-    assert EventManager.priority_for(EventType.CONGESTION_DETECTED) is EventPriority.TRAFFIC
-    assert EventManager.priority_for(EventType.CONGESTION_PREDICTED) is EventPriority.TRAFFIC
-    assert EventManager.priority_for(EventType.PARKING_DEMAND_ALERT) is EventPriority.PARKING
+def ev(t=EventType.TRAFFIC_CONGESTION, pr=EventPriority.P2_TRAFFIC, sim=0.0, key=None, src=AgentName.TRAFFIC_MIND, **payload):
+    return OrchestratorEvent(event_type=t, source_agent=src, priority=pr, sim_time_s=sim, dedupe_key=key, payload=payload)
 
 
-def test_create_event_sets_priority_and_validates_payload():
-    manager = EventManager()
-    event = manager.create_event(
-        EventType.SIGNAL_PRIORITY_REQUEST, AgentName.GREEN_CORRIDOR, 10.0,
-        payload={"vehicle_id": "amb_1", "tls_id": "A1"})
-    assert event.priority is EventPriority.EMERGENCY
-    assert event.status is EventStatus.PENDING
-    assert event.event_id
+def test_event_has_required_fields_and_is_json_serialisable():
+    e = ev(junction="A1")
+    d = e.model_dump(mode="json")
+    for k in ("event_id", "event_type", "source_agent", "timestamp", "priority", "payload", "status"):
+        assert k in d
+    assert d["status"] == "PENDING"
 
 
-def test_missing_payload_field_is_rejected():
-    manager = EventManager()
-    with pytest.raises(EventValidationError):
-        manager.create_event(EventType.SIGNAL_PRIORITY_REQUEST, AgentName.GREEN_CORRIDOR, 1.0,
-                             payload={"vehicle_id": "amb_1"})  # no tls_id
+def test_wrong_priority_for_type_is_rejected():
+    m = EventManager()
+    with pytest.raises(InvalidEventError):
+        m.submit(ev(EventType.EMERGENCY_DETECTED, EventPriority.P3_PARKING))
 
 
-def test_congestion_event_accepts_edge_or_junction():
-    manager = EventManager()
-    edge_event = manager.create_event(EventType.CONGESTION_DETECTED, AgentName.TRAFFIC_MIND, 1.0,
-                                      payload={"edge_id": "A1B1", "level": "HIGH"})
-    assert edge_event.payload["edge_id"] == "A1B1"
-    with pytest.raises(EventValidationError):
-        manager.create_event(EventType.CONGESTION_DETECTED, AgentName.TRAFFIC_MIND, 1.0,
-                             payload={"level": "HIGH"})
+def test_event_from_the_future_is_rejected():
+    m = EventManager()
+    m.advance_clock(10)
+    with pytest.raises(InvalidEventError):
+        m.submit(ev(sim=500))
 
 
-def test_negative_timestamp_is_rejected():
-    manager = EventManager()
-    with pytest.raises(EventValidationError):
-        manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, -1.0,
-                             payload={"vehicle_id": "amb_1"})
+def test_resubmitting_same_event_id_is_rejected():
+    m = EventManager()
+    e = ev()
+    m.submit(e)
+    with pytest.raises(InvalidEventError):
+        m.submit(e)
 
 
-def test_duplicate_within_window_is_suppressed():
-    manager = EventManager(dedupe_window_s=30.0)
-    first = manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 5.0,
-                                 payload={"vehicle_id": "amb_1"})
-    manager.publish(first)
-
-    duplicate = manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 10.0,
-                                     payload={"vehicle_id": "amb_1"})
-    assert manager.try_publish(duplicate) is False
-    assert manager.duplicate_count == 1
-    assert manager.pending_count == 1
+def test_non_event_is_rejected_and_submit_many_skips_it():
+    m = EventManager()
+    with pytest.raises(InvalidEventError):
+        m.submit({"x": 1})
+    assert len(m.submit_many([ev(), "bad"])) == 1
 
 
-def test_same_event_after_window_is_accepted():
-    manager = EventManager(dedupe_window_s=10.0)
-    manager.publish(manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 1.0,
-                                         payload={"vehicle_id": "amb_1"}))
-    later = manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 40.0,
-                                 payload={"vehicle_id": "amb_1"})
-    assert manager.try_publish(later) is True
-    assert manager.pending_count == 2
+def test_duplicates_inside_window_are_dropped_but_later_ones_pass():
+    m = EventManager()
+    m.advance_clock(100)
+    a = m.submit(ev(sim=10, key="cong:A1:HIGH"))
+    b = m.submit(ev(sim=20, key="cong:A1:HIGH"))
+    c = m.submit(ev(sim=60, key="cong:A1:HIGH"))     # window is 30 s
+    assert (a.status, b.status, c.status) == (EventStatus.PENDING, EventStatus.DUPLICATE, EventStatus.PENDING)
+    assert len(m.process()) == 2
 
 
-def test_drain_returns_emergency_before_traffic_before_parking():
-    manager = EventManager()
-    manager.publish(manager.create_event(EventType.PARKING_DEMAND_ALERT, AgentName.PARK_SENSE, 1.0,
-                                         payload={"zone_id": "PA_A", "occupancy_pct": 95.0}))
-    manager.publish(manager.create_event(EventType.CONGESTION_DETECTED, AgentName.TRAFFIC_MIND, 1.0,
-                                         payload={"junction_id": "A1", "level": "HIGH"}))
-    manager.publish(manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 1.0,
-                                         payload={"vehicle_id": "amb_1"}))
-
-    drained = manager.drain()
-    assert [e.priority for e in drained] == [
-        EventPriority.EMERGENCY, EventPriority.TRAFFIC, EventPriority.PARKING]
-    assert manager.pending_count == 0
-
-
-def test_fifo_within_same_priority():
-    manager = EventManager()
-    for i in range(3):
-        manager.publish(manager.create_event(
-            EventType.CONGESTION_DETECTED, AgentName.TRAFFIC_MIND, float(i),
-            payload={"junction_id": f"J{i}", "level": "HIGH"}))
-    assert [e.payload["junction_id"] for e in manager.drain()] == ["J0", "J1", "J2"]
+def test_processing_order_is_priority_then_time_then_arrival():
+    m = EventManager()
+    m.advance_clock(100)
+    seen = []
+    for t in EventType:
+        m.register_handler(t, lambda e: seen.append(e.payload["n"]))
+    m.submit(ev(EventType.PARKING_DEMAND_ALERT, EventPriority.P3_PARKING, 5, n="parking"))
+    m.submit(ev(EventType.TRAFFIC_CONGESTION, EventPriority.P2_TRAFFIC, 9, n="traffic-late"))
+    m.submit(ev(EventType.TRAFFIC_CONGESTION, EventPriority.P2_TRAFFIC, 3, n="traffic-early"))
+    m.submit(ev(EventType.EMERGENCY_DETECTED, EventPriority.P1_EMERGENCY, 50, n="emergency", src=AgentName.GREEN_CORRIDOR))
+    m.process()
+    assert seen == ["emergency", "traffic-early", "traffic-late", "parking"]
 
 
-def test_max_pending_is_enforced():
-    manager = EventManager(max_pending=2)
-    for i in range(3):
-        event = manager.create_event(EventType.CONGESTION_DETECTED, AgentName.TRAFFIC_MIND,
-                                     float(i), payload={"junction_id": f"J{i}"})
-        manager.try_publish(event)
-    assert manager.pending_count == 2
-    assert manager.rejected_count == 1
+def test_failing_handler_marks_only_that_event_failed():
+    m = EventManager()
+    def boom(e):
+        if e.payload.get("bad"):
+            raise RuntimeError("handler broke")
+    m.register_handler(EventType.TRAFFIC_CONGESTION, boom)
+    m.submit(ev(bad=True)); m.submit(ev(bad=False))
+    done = m.process()
+    assert sorted(e.status.value for e in done) == ["FAILED", "PROCESSED"]
+    assert "handler broke" in next(e for e in done if e.status == EventStatus.FAILED).error
+    assert m.counts()["FAILED"] == 1
 
 
-def test_mark_processed_moves_event_to_history():
-    manager = EventManager()
-    event = manager.publish(manager.create_event(
-        EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 1.0,
-        payload={"vehicle_id": "amb_1"}))
-    manager.drain()
-    manager.mark_processed(event)
-
-    assert event.status is EventStatus.PROCESSED
-    assert manager.processed_count == 1
-    assert manager.history()[-1].event_id == event.event_id
-
-
-def test_mark_failed_records_error():
-    manager = EventManager()
-    event = manager.publish(manager.create_event(
-        EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR, 1.0,
-        payload={"vehicle_id": "amb_1"}))
-    manager.mark_processed(event, EventStatus.FAILED, error="boom")
-    assert event.status is EventStatus.FAILED
-    assert event.error == "boom"
-
-
-def test_publish_many_counts_accepted():
-    manager = EventManager()
-    events = [manager.create_event(EventType.CONGESTION_DETECTED, AgentName.TRAFFIC_MIND,
-                                   float(i), payload={"junction_id": f"J{i}"})
-              for i in range(4)]
-    assert manager.publish_many(events) == 4
-    assert manager.pending_count == 4
-
-
-def test_stats_and_clear():
-    manager = EventManager()
-    manager.publish(manager.create_event(EventType.EMERGENCY_DETECTED, AgentName.GREEN_CORRIDOR,
-                                         1.0, payload={"vehicle_id": "amb_1"}))
-    stats = manager.stats()
-    assert stats["pending"] == 1
-    manager.clear()
-    assert manager.pending_count == 0
-    assert manager.stats()["pending"] == 0
+def test_history_is_bounded_and_filterable():
+    from backend.orchestrator.config import EventConfig
+    m = EventManager(EventConfig(history_size=10))
+    for i in range(30):
+        m.submit(ev(n=i)); m.process()
+    assert len(m.history(limit=100)) == 10
+    assert m.history(EventType.PARKING_DEMAND_ALERT) == []

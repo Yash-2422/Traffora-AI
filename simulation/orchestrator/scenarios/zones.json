@@ -1,0 +1,52 @@
+{
+  "city": "Traffora-AI shared demo city (TrafficMind 3x3 grid)",
+  "destinations": {
+    "hospital": {
+      "name": "City Hospital",
+      "x": 1000.0,
+      "y": 500.0
+    }
+  },
+  "zones": [
+    {
+      "zone_id": "PA_A",
+      "name": "Hospital Annex Parking",
+      "capacity": 6,
+      "x": 751.6,
+      "y": 375.0,
+      "lane": "C0C1_0"
+    },
+    {
+      "zone_id": "PA_B",
+      "name": "City Mall Parking",
+      "capacity": 12,
+      "x": 375.0,
+      "y": 498.4,
+      "lane": "A1B1_0"
+    },
+    {
+      "zone_id": "PA_C",
+      "name": "Market Parking",
+      "capacity": 8,
+      "x": 625.0,
+      "y": 751.6,
+      "lane": "C2B2_0"
+    },
+    {
+      "zone_id": "PA_D",
+      "name": "Railway Station Parking",
+      "capacity": 15,
+      "x": 375.0,
+      "y": 751.6,
+      "lane": "B2A2_0"
+    },
+    {
+      "zone_id": "PA_E",
+      "name": "Stadium Parking",
+      "capacity": 10,
+      "x": 375.0,
+      "y": 248.4,
+      "lane": "A0B0_0"
+    }
+  ]
+}

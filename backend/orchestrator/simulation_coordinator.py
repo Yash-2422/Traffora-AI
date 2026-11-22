@@ -1,522 +1,317 @@
-"""Single shared SUMO session for the whole Traffora-AI stack.
+"""Single shared SUMO session.
 
-Every agent in this project can talk to SUMO on its own. If the orchestrator
-did the same, three TraCI connections would drive three *different*
-simulations and the city state would be inconsistent. This module therefore
-owns exactly **one** ``SimulationInterface`` (the TrafficMind implementation,
-reused rather than re-implemented) and exposes it to the agents:
+The coordinator owns the ONE simulation all three agents use. It reuses TrafficMind's existing
+``SimulationInterface`` (start / step / close, labelled TraCI connection, error handling) instead of
+re-implementing TraCI start-up, and exposes that labelled connection to the other agents' adapters.
 
-* ``simulation`` - the ``SimulationInterface`` object TrafficMind attaches to.
-* ``connection`` - the raw, labelled TraCI connection object that GreenCorridor's
-  read-only ``EmergencyDetector`` / ``IntersectionMonitor`` accept.
+Everything SUMO-specific lives here (and in the adapters' reads). The decision logic never imports TraCI.
 
-The coordinator is deliberately the *only* module in ``backend/orchestrator``
-that imports TraCI. Business logic (decision engine, safety validator) works on
-plain dictionaries, so it stays testable without SUMO installed.
-
-Write safety
-------------
-``apply()`` is the only method that writes to SUMO and it accepts only
-``SignalAction`` objects whose ``ValidationResult`` is ``VALID``. The single
-TraCI command it ever issues is ``trafficlight.setPhaseDuration`` - it never
-changes the phase index and never sets a raw red/yellow/green state string.
-That keeps the network's own conflict-free phase sequence intact, which is why
-simultaneous conflicting greens are structurally impossible.
+Applying an action is the ONLY path by which the orchestrator writes to a traffic light, and it refuses
+anything that is not APPROVED by the safety validator in the current simulation step.
 """
 
 from __future__ import annotations
 
 import logging
-import time
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set
+import threading
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from backend.agents.traffic_mind.config import SimulationConfig
-from backend.agents.traffic_mind.simulation_interface import SimulationInterface
-
-from .config import OrchestratorConfig
+from .config import SimulationSettings
 from .exceptions import (
-    SafetyViolationError,
-    SimulationError,
+    SimulationConnectionError,
+    SimulationEndedError,
     SimulationNotRunningError,
-    SimulationStartError,
+    UnsafeActionError,
 )
-from .schemas import SignalAction, ValidationResult, ValidationStatus
+from .schemas import (
+    ActionKind,
+    DecisionStatus,
+    SignalAction,
+    SignalLiveState,
+    SignalPhaseInfo,
+    SignalProgramInfo,
+    ValidationOutcome,
+    classify_phase_state,
+)
 
 logger = logging.getLogger(__name__)
 
-# TraCI signal characters, see https://sumo.dlr.de/docs/Simulation/Traffic_Lights.html
-_GREEN_CHARS = frozenset("Gg")
-_YELLOW_CHARS = frozenset("Yy")
-_RED_CHARS = frozenset("r")
+_EMERGENCY_PREFIXES = ("amb_", "ambulance")      # same convention as GreenCorridor's config
 
 
-def _phase_kind(state: str) -> str:
-    """Classify a TraCI signal state string as GREEN / YELLOW / RED / OTHER.
+@dataclass
+class StepObservation:
+    """What happened in one simulation step."""
 
-    ``G``/``g`` are green (``g`` is a permissive green), ``Y``/``y`` yellow,
-    ``r`` red. A state that mixes green and yellow is reported as YELLOW
-    because the junction is already clearing.
-    """
-    chars = set(state or "")
-    if not chars:
-        return "UNKNOWN"
-    if chars & _YELLOW_CHARS:
-        return "YELLOW"
-    if chars & _GREEN_CHARS:
-        return "GREEN"
-    if chars <= _RED_CHARS:
-        return "RED"
-    return "OTHER"
+    sim_time_s: float
+    departed: List[str] = field(default_factory=list)
+    arrived: List[str] = field(default_factory=list)
+
+
+@dataclass
+class TrafficSample:
+    """Network-wide traffic measured directly from TraCI (independent of any agent)."""
+
+    sim_time_s: float
+    vehicles: int
+    halting: int
+    mean_waiting_time_s: float
+    avg_queue_length_m: float
+
+
+@dataclass
+class ApplyResult:
+    ok: bool
+    sim_time_s: float
+    detail: str = ""
+    error: Optional[str] = None
+
+
+def default_sim_factory(settings: SimulationSettings) -> Any:
+    """Build TrafficMind's SimulationInterface for the shared scenario (imported lazily)."""
+    from backend.agents.traffic_mind.config import SimulationConfig
+    from backend.agents.traffic_mind.simulation_interface import SimulationInterface
+
+    return SimulationInterface(SimulationConfig(
+        scenario=settings.scenario, sumocfg=settings.resolved_sumocfg(), gui=settings.gui, seed=settings.seed,
+        step_length=settings.step_length_s, end_time=settings.end_time_s, label=settings.label))
 
 
 class SimulationCoordinator:
-    """Owns one SUMO/TraCI session and mediates all reads and writes.
+    """Starts, steps, observes and (for approved actions only) controls the shared simulation."""
 
-    Parameters
-    ----------
-    config:
-        Orchestrator configuration; ``sumocfg``, ``label``, ``seed``,
-        ``end_time`` and ``step_length`` are forwarded to
-        :class:`~backend.agents.traffic_mind.simulation_interface.SimulationInterface`.
-    """
+    def __init__(self, settings: Optional[SimulationSettings] = None,
+                 sim_factory: Optional[Callable[[SimulationSettings], Any]] = None) -> None:
+        self.settings = settings or SimulationSettings()
+        self._factory = sim_factory or default_sim_factory
+        self._sim: Any = None
+        self._lock = threading.RLock()
+        self._programs: Dict[str, SignalProgramInfo] = {}
+        self._tls_ids: List[str] = []
+        self._finished_reason: Optional[str] = None
+        self.depart_time_s: Dict[str, float] = {}
+        self.arrival_time_s: Dict[str, float] = {}
 
-    def __init__(self, config: Optional[OrchestratorConfig] = None) -> None:
-        self.config = config or OrchestratorConfig()
-        self._sim = SimulationInterface(
-            SimulationConfig(
-                sumocfg=self.config.resolved_sumocfg(),
-                label=self.config.label,
-                seed=self.config.seed,
-                step_length=self.config.step_length,
-                end_time=self.config.end_time,
-                demand_scale=self.config.demand_scale,
-                gui=self.config.gui,
-                gui_delay_ms=self.config.gui_delay_ms,
-                connect_retries=self.config.connect_retries,
-            )
-        )
-        self._known_tls: Set[str] = set()
-        # tls_id -> (phase_index, sim_time_when_that_phase_started)
-        self._phase_start: Dict[str, tuple[int, float]] = {}
-        self._departure_times: Dict[str, float] = {}
-        self._arrival_times: Dict[str, float] = {}
-        self._applied_actions: int = 0
-        self._started_at: Optional[float] = None
-
-    # ------------------------------------------------------------------ #
-    # Lifecycle
-    # ------------------------------------------------------------------ #
+    # ------------------------------------------------------------------ lifecycle
     @property
-    def is_running(self) -> bool:
-        return self._sim.is_running and not self._sim.has_ended
-
-    @property
-    def has_ended(self) -> bool:
-        return self._sim.has_ended
-
-    @property
-    def simulation(self) -> SimulationInterface:
-        """The shared ``SimulationInterface`` handed to TrafficMind."""
+    def sim(self) -> Any:
+        """The underlying TrafficMind ``SimulationInterface`` (for ``attach_simulation``)."""
+        if self._sim is None:
+            raise SimulationNotRunningError("The simulation has not been started.")
         return self._sim
 
     @property
     def connection(self) -> Any:
-        """The raw labelled TraCI connection, for GreenCorridor's read-only tools.
+        """The labelled TraCI connection of the shared session (what GreenCorridor / ParkSense adapters read)."""
+        sim = self.sim
+        try:
+            return sim._require_running()   # TrafficMind documents this accessor use for the orchestrator harness
+        except Exception as exc:
+            raise SimulationNotRunningError(str(exc)) from exc
 
-        ``SimulationInterface`` keeps the connection private, and we must not
-        modify the agent. We therefore look for a public attribute first and
-        fall back to the documented private one.
-        """
-        conn = getattr(self._sim, "connection", None)
-        if conn is not None:
-            return conn
-        return getattr(self._sim, "_conn", None)
+    @property
+    def is_running(self) -> bool:
+        return bool(self._sim is not None and getattr(self._sim, "is_running", False)) and self._finished_reason is None
+
+    @property
+    def has_ended(self) -> bool:
+        return self._finished_reason is not None or bool(self._sim is not None and getattr(self._sim, "has_ended", False))
+
+    @property
+    def end_reason(self) -> Optional[str]:
+        return self._finished_reason
+
+    @property
+    def sim_time_s(self) -> float:
+        if self._sim is None or not getattr(self._sim, "is_running", False):
+            return 0.0
+        try:
+            return float(self._sim.current_time)
+        except Exception:
+            return 0.0
 
     def start(self) -> None:
-        """Start SUMO and open the one shared TraCI connection."""
-        try:
-            self._sim.start()
-        except Exception as exc:  # noqa: BLE001 - normalised to our own error
-            raise SimulationStartError(
-                f"Could not start the SUMO simulation: {exc}",
-                details={"sumocfg": str(self.config.resolved_sumocfg())},
-            ) from exc
-
-        conn = self.connection
-        if conn is None:  # pragma: no cover - defensive
-            raise SimulationStartError("SUMO started but no TraCI connection is available.")
-
-        try:
-            self._known_tls = set(conn.trafficlight.getIDList())
-        except Exception as exc:  # noqa: BLE001
-            raise SimulationStartError(f"Could not read traffic lights from SUMO: {exc}") from exc
-
-        self._activate_program(conn)
-
-        self._started_at = time.perf_counter()
-        logger.info(
-            "SUMO session '%s' ready: %d traffic lights, %d parking areas",
-            self.config.label,
-            len(self._known_tls),
-            len(self._parking_area_ids()),
-        )
-
-    def _activate_program(self, conn: Any) -> None:
-        """Activate the authored signal program, once, at startup.
-
-        ``signals.add.xml`` ships the scenario's plans under their own program
-        ID (SUMO refuses a duplicate ID for the network's default program).
-        Switching to it is a one-off simulation setup step: it selects a
-        complete, conflict-free program, it does not set a phase or a state.
-        """
-        program_id = getattr(self.config, "signal_program_id", "") or ""
-        if not program_id:
-            return
-        switched = 0
-        for tls_id in sorted(self._known_tls):
+        """Start the ONE shared simulation. Raises SimulationConnectionError on failure."""
+        with self._lock:
+            if self._sim is not None and getattr(self._sim, "is_running", False):
+                logger.warning("Simulation already running; start() ignored.")
+                return
+            self._finished_reason = None
+            self._programs.clear()
+            self.depart_time_s.clear()
+            self.arrival_time_s.clear()
             try:
-                available = {logic.programID
-                             for logic in conn.trafficlight.getAllProgramLogics(tls_id)}
-            except Exception:  # noqa: BLE001 - older TraCI versions
-                available = set()
-            try:
-                if available and program_id not in available:
-                    continue
-                conn.trafficlight.setProgram(tls_id, program_id)
-                switched += 1
-            except Exception as exc:  # noqa: BLE001 - keep SUMO's default program
-                logger.warning("Could not activate program %s on %s: %s",
-                               program_id, tls_id, exc)
-        if switched:
-            logger.info("Activated signal program '%s' on %d traffic lights.",
-                        program_id, switched)
-        else:
-            logger.warning("Signal program '%s' was not found; using SUMO defaults.",
-                           program_id)
+                self._sim = self._factory(self.settings)
+                self._sim.start()
+                conn = self._sim._require_running()
+                self._tls_ids = sorted(conn.trafficlight.getIDList())
+            except SimulationConnectionError:
+                self._sim = None
+                raise
+            except Exception as exc:
+                self._sim = None
+                raise SimulationConnectionError(f"Could not start the shared simulation: {exc}") from exc
+            logger.info("Shared simulation started: %d traffic lights", len(self._tls_ids))
 
     def close(self) -> None:
-        """Close the shared connection. Safe to call more than once."""
-        self._sim.close()
-        self._known_tls = set()
-        logger.info(
-            "SUMO session '%s' closed after %d applied actions.",
-            self.config.label,
-            self._applied_actions,
-        )
+        """Close the session. Safe to call repeatedly."""
+        with self._lock:
+            if self._sim is not None:
+                try:
+                    self._sim.close()
+                except Exception as exc:  # already dead is fine
+                    logger.warning("Error while closing the simulation: %s", exc)
+            self._programs.clear()
+            if self._finished_reason is None:
+                self._finished_reason = "closed"
 
-    # ------------------------------------------------------------------ #
-    # Stepping
-    # ------------------------------------------------------------------ #
-    @property
-    def current_time(self) -> float:
-        if not self._sim.is_running:
-            raise SimulationNotRunningError("Simulation is not running.")
-        return self._sim.current_time
+    # ------------------------------------------------------------------ stepping
+    def step(self) -> StepObservation:
+        """Advance exactly one simulation step and report departures and arrivals.
 
-    def step(self, n: int = 1) -> float:
-        """Advance ``n`` simulation steps and return the new simulation time."""
-        if not self.is_running:
-            raise SimulationNotRunningError("Simulation is not running; call start() first.")
-        try:
-            now = self._sim.step(n)
-        except Exception as exc:  # noqa: BLE001
-            raise SimulationError(f"Simulation step failed: {exc}") from exc
-        self._track_trips()
-        self._update_phase_tracking()
-        return now
-
-    def _update_phase_tracking(self) -> None:
-        """Record when each signal entered its current phase.
-
-        ``setPhaseDuration`` sets the *remaining* duration of the running phase,
-        so the safety validator needs to know how much green has already been
-        served. That is measured here, one TraCI read per signal per step.
-        """
-        conn = self.connection
-        if conn is None:
-            return
-        try:
-            now = float(conn.simulation.getTime())
-            for tls_id in self._known_tls:
-                phase = int(conn.trafficlight.getPhase(tls_id))
-                previous = self._phase_start.get(tls_id)
-                if previous is None or previous[0] != phase:
-                    self._phase_start[tls_id] = (phase, now)
-        except Exception as exc:  # noqa: BLE001 - tracking must never break a step
-            logger.debug("Phase tracking failed: %s", exc)
-
-    def _track_trips(self) -> None:
-        """Remember departure/arrival times so travel times can be measured."""
-        conn = self.connection
-        if conn is None:  # pragma: no cover - defensive
-            return
-        try:
-            now = float(conn.simulation.getTime())
-            for vid in conn.simulation.getDepartedIDList():
-                self._departure_times.setdefault(vid, now)
-            for vid in conn.simulation.getArrivedIDList():
-                self._arrival_times.setdefault(vid, now)
-                self._departure_times.setdefault(vid, now)
-        except Exception as exc:  # noqa: BLE001 - never break a step for metrics
-            logger.debug("Trip tracking failed: %s", exc)
-
-    # ------------------------------------------------------------------ #
-    # Traffic lights (read)
-    # ------------------------------------------------------------------ #
-    @property
-    def known_tls_ids(self) -> Set[str]:
-        """IDs of the traffic lights present in the running network."""
-        if not self._known_tls and self._sim.is_running:
+        Raises SimulationEndedError at the end time / when no vehicles remain, and
+        SimulationConnectionError if SUMO disappears."""
+        with self._lock:
+            if not self.is_running:
+                if self._finished_reason in ("end_time", "no_vehicles_left"):
+                    raise SimulationEndedError(f"The simulation has ended ({self._finished_reason}).")
+                raise SimulationNotRunningError("The simulation is not running.")
             conn = self.connection
-            if conn is not None:
-                self._known_tls = set(conn.trafficlight.getIDList())
-        return set(self._known_tls)
+            try:
+                if self.sim_time_s > 0 and int(conn.simulation.getMinExpectedNumber()) <= 0:
+                    self._finished_reason = "no_vehicles_left"
+                    raise SimulationEndedError("No vehicles are left in the simulation.")
+                now = float(self._sim.step(1))
+                obs = StepObservation(sim_time_s=now,
+                                      departed=list(conn.simulation.getDepartedIDList()),
+                                      arrived=list(conn.simulation.getArrivedIDList()))
+            except SimulationEndedError:
+                raise
+            except Exception as exc:
+                if type(exc).__name__ == "SimulationNotRunningError" and getattr(self._sim, "has_ended", False):
+                    self._finished_reason = "end_time"
+                    raise SimulationEndedError("The simulation reached its end time.") from exc
+                self._finished_reason = "connection_lost"
+                raise SimulationConnectionError(f"Lost the SUMO connection: {exc}") from exc
+            for vid in obs.departed:
+                self.depart_time_s[vid] = now
+            for vid in obs.arrived:
+                self.arrival_time_s[vid] = now
+            if getattr(self._sim, "has_ended", False):
+                self._finished_reason = "end_time"
+            return obs
 
-    def _program_limits(self, tls_id: str) -> Dict[str, float]:
-        """Min/max phase duration declared by the *active* program, if any."""
+    # ------------------------------------------------------------------ observation
+    def known_signal_ids(self) -> Sequence[str]:
+        return list(self._tls_ids)
+
+    def program_info(self, tls_id: str) -> SignalProgramInfo:
+        """The program SUMO is running for this light (read from SUMO, cached until a plan is applied)."""
+        with self._lock:
+            cached = self._programs.get(tls_id)
+            if cached is not None:
+                return cached
+            conn = self.connection
+            try:
+                program_id = conn.trafficlight.getProgram(tls_id)
+                logics = conn.trafficlight.getAllProgramLogics(tls_id)
+                logic = next((lg for lg in logics if lg.programID == program_id), logics[0])
+                info = SignalProgramInfo(
+                    tls_id=tls_id, program_id=str(program_id),
+                    phases=[SignalPhaseInfo(index=i, state=p.state, duration_s=float(p.duration),
+                                            kind=classify_phase_state(p.state))
+                            for i, p in enumerate(logic.phases)])
+            except Exception as exc:
+                raise SimulationConnectionError(f"Could not read the signal program of {tls_id}: {exc}") from exc
+            self._programs[tls_id] = info
+            return info
+
+    def live_state(self, tls_id: str) -> SignalLiveState:
         conn = self.connection
-        limits: Dict[str, float] = {"min_dur": 0.0, "max_dur": 0.0}
-        if conn is None:
-            return limits
-        try:
-            program_id = conn.trafficlight.getProgram(tls_id)
-            logics = conn.trafficlight.getAllProgramLogics(tls_id)
-            logic = next((lg for lg in logics if lg.programID == program_id), logics[0])
-            phase_index = int(conn.trafficlight.getPhase(tls_id))
-            if 0 <= phase_index < len(logic.phases):
-                phase = logic.phases[phase_index]
-                limits["min_dur"] = float(getattr(phase, "minDur", 0.0) or 0.0)
-                limits["max_dur"] = float(getattr(phase, "maxDur", 0.0) or 0.0)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not read program limits for %s: %s", tls_id, exc)
-        return limits
-
-    def signal_state(self, tls_id: str) -> Optional[Dict[str, Any]]:
-        """Snapshot of one signal, shaped for :class:`SafetyValidator`.
-
-        Returns ``None`` when the junction is unknown, so the validator can
-        defer instead of guessing.
-        """
-        conn = self.connection
-        if conn is None or not self.is_running:
-            return None
         try:
             now = float(conn.simulation.getTime())
-            phase = int(conn.trafficlight.getPhase(tls_id))
-            state = str(conn.trafficlight.getRedYellowGreenState(tls_id))
-            remaining = max(0.0, float(conn.trafficlight.getNextSwitch(tls_id)) - now)
-            logics = conn.trafficlight.getAllProgramLogics(tls_id)
-            num_phases = len(logics[0].phases) if logics else 0
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not read signal state for %s: %s", tls_id, exc)
-            return None
+            elapsed = None
+            if hasattr(conn.trafficlight, "getSpentDuration"):
+                try:
+                    elapsed = max(0.0, float(conn.trafficlight.getSpentDuration(tls_id)))
+                except Exception:
+                    elapsed = None
+            return SignalLiveState(
+                tls_id=tls_id, sim_time_s=now, phase_index=int(conn.trafficlight.getPhase(tls_id)),
+                remaining_s=max(0.0, float(conn.trafficlight.getNextSwitch(tls_id)) - now), elapsed_s=elapsed)
+        except Exception as exc:
+            raise SimulationConnectionError(f"Could not read the live state of {tls_id}: {exc}") from exc
 
-        limits = self._program_limits(tls_id)
-        tracked = self._phase_start.get(tls_id)
-        elapsed = max(0.0, now - tracked[1]) if tracked and tracked[0] == phase else 0.0
-        return {
-            "tls_id": tls_id,
-            "phase": phase,
-            "elapsed_s": elapsed,
-            "num_phases": num_phases,
-            "remaining_s": remaining,
-            "phase_kind": _phase_kind(state),
-            "state": state,
-            "min_dur": limits["min_dur"],
-            "max_dur": limits["max_dur"],
-            "sim_time_s": now,
-        }
+    def sample_traffic(self) -> TrafficSample:
+        """Waiting time, halting vehicles and queue length straight from SUMO (same for every control mode)."""
+        obs = self.sim.read_observation()
+        waits = sum(e.waiting_time_sum_s for e in obs.edges)
+        queues = [e.queue_length_m for e in obs.edges if e.queue_length_m > 0]
+        return TrafficSample(
+            sim_time_s=obs.time_s, vehicles=obs.total_vehicles, halting=sum(e.halting_count for e in obs.edges),
+            mean_waiting_time_s=(waits / obs.total_vehicles) if obs.total_vehicles else 0.0,
+            avg_queue_length_m=(sum(queues) / len(queues)) if queues else 0.0)
 
-    def signal_states(self, tls_ids: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:
-        """``signal_state`` for several junctions, skipping unknown ones."""
-        ids = list(tls_ids) if tls_ids is not None else sorted(self.known_tls_ids)
-        states: Dict[str, Dict[str, Any]] = {}
-        for tls_id in ids:
-            state = self.signal_state(tls_id)
-            if state is not None:
-                states[tls_id] = state
-        return states
+    def is_emergency_id(self, vehicle_id: str) -> bool:
+        return vehicle_id.startswith(_EMERGENCY_PREFIXES)
 
-    # ------------------------------------------------------------------ #
-    # Parking (read)
-    # ------------------------------------------------------------------ #
-    def _parking_area_ids(self) -> List[str]:
-        conn = self.connection
-        if conn is None:
-            return []
-        try:
-            return sorted(conn.parkingarea.getIDList())
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not list parking areas: %s", exc)
-            return []
+    # ------------------------------------------------------------------ control
+    def apply(self, action: SignalAction) -> ApplyResult:
+        """Send one APPROVED, validated action to SUMO.
 
-    def read_parking_occupancy(self) -> Dict[str, int]:
-        """Live occupancy (parked vehicle count) of every SUMO ``parkingArea``.
-
-        This is real simulation state read over TraCI, not a synthetic value.
-        """
-        conn = self.connection
-        if conn is None or not self.is_running:
-            return {}
-        occupancy: Dict[str, int] = {}
-        for area_id in self._parking_area_ids():
+        Raises UnsafeActionError if the action was not approved by the safety validator in this very
+        simulation step. A SUMO-side refusal is reported in the result (the action is marked FAILED);
+        a lost connection raises SimulationConnectionError."""
+        with self._lock:
+            now = self.sim_time_s
+            v = action.validation
+            if (action.status != DecisionStatus.APPROVED or v is None or v.outcome != ValidationOutcome.ACCEPT
+                    or abs(v.sim_time_s - now) > 1e-6):
+                raise UnsafeActionError(
+                    f"Refusing to apply {action.action_id}: it is not approved by the safety validator "
+                    f"for simulation time {now:g}s (status={action.status.value}).")
+            conn = self.connection
+            tls = action.tls_id
             try:
-                occupancy[area_id] = int(conn.parkingarea.getVehicleCount(area_id))
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Could not read occupancy of %s: %s", area_id, exc)
-        return occupancy
+                if action.kind == ActionKind.APPLY_GREEN_PLAN:
+                    detail = self._apply_plan(conn, action)
+                else:
+                    conn.trafficlight.setPhaseDuration(tls, float(action.duration_s))
+                    detail = f"setPhaseDuration({tls}, {action.duration_s:g})"
+            except Exception as exc:
+                name = type(exc).__name__
+                if name == "FatalTraCIError":
+                    self._finished_reason = "connection_lost"
+                    raise SimulationConnectionError(f"Lost the SUMO connection while applying {action.action_id}: {exc}") from exc
+                action.status = DecisionStatus.FAILED
+                action.apply_error = f"{name}: {exc}"
+                return ApplyResult(ok=False, sim_time_s=now, error=action.apply_error)
+            action.status = DecisionStatus.APPLIED
+            action.applied_sim_time_s = now
+            logger.info("Applied %s", detail)
+            return ApplyResult(ok=True, sim_time_s=now, detail=detail)
 
-    # ------------------------------------------------------------------ #
-    # Writes - only validated signal durations
-    # ------------------------------------------------------------------ #
-    def apply(
-        self,
-        actions: Sequence[SignalAction],
-        validations: Mapping[str, ValidationResult],
-    ) -> List[Dict[str, Any]]:
-        """Apply validated ``SignalAction`` objects to SUMO.
+    def _apply_plan(self, conn: Any, action: SignalAction) -> str:
+        """Install new green durations at a cycle start; clearance phases and phase order are untouched.
 
-        Every action must carry a ``VALID`` :class:`ValidationResult`; anything
-        else raises :class:`SafetyViolationError` and **nothing** is written.
-        The check is done for the whole batch first, so a single unsafe action
-        cannot leave the network half-updated.
-
-        Returns one record per applied action (used for logging and metrics).
-        """
-        if not actions:
-            return []
-        if not self.is_running:
-            raise SimulationNotRunningError("Cannot apply actions: simulation is not running.")
-
-        unsafe: List[str] = []
-        for action in actions:
-            result = validations.get(action.action_id)
-            if result is None or result.status is not ValidationStatus.VALID:
-                unsafe.append(action.action_id)
-        if unsafe:
-            raise SafetyViolationError(
-                "Refusing to write unvalidated signal actions to SUMO.",
-                details={"action_ids": unsafe},
-            )
-
-        conn = self.connection
-        applied: List[Dict[str, Any]] = []
-        for action in actions:
-            try:
-                conn.trafficlight.setPhaseDuration(action.tls_id, float(action.duration_s))
-            except Exception as exc:  # noqa: BLE001
-                raise SimulationError(
-                    f"SUMO rejected setPhaseDuration for {action.tls_id}: {exc}",
-                    details={"action_id": action.action_id},
-                ) from exc
-            self._applied_actions += 1
-            applied.append(
-                {
-                    "action_id": action.action_id,
-                    "tls_id": action.tls_id,
-                    "duration_s": float(action.duration_s),
-                    "phase_index": action.phase_index,
-                    "sim_time_s": float(conn.simulation.getTime()),
-                }
-            )
-            logger.info(
-                "Applied %s on %s: phase %s held for %.1fs (source=%s)",
-                action.action_type.value,
-                action.tls_id,
-                action.phase_index,
-                action.duration_s,
-                action.source_agent.value,
-            )
-        return applied
-
-    @property
-    def applied_action_count(self) -> int:
-        return self._applied_actions
-
-    # ------------------------------------------------------------------ #
-    # Metrics
-    # ------------------------------------------------------------------ #
-    def collect_metrics(self) -> Dict[str, float]:
-        """Measure network-level metrics from the live simulation.
-
-        All values are measured over the vehicles currently in the network,
-        except travel times, which are computed from completed trips.
-        """
-        conn = self.connection
-        if conn is None or not self.is_running:
-            return {}
-
-        metrics: Dict[str, float] = {"sim_time_s": float(conn.simulation.getTime())}
-        try:
-            vehicle_ids = list(conn.vehicle.getIDList())
-            metrics["vehicles_running"] = float(len(vehicle_ids))
-            # ``getDepartedNumber``/``getArrivedNumber`` only count the last step,
-            # so the cumulative figures come from our own trip tracking.
-            metrics["vehicles_departed"] = float(len(self._departure_times))
-            metrics["vehicles_arrived"] = float(len(self._arrival_times))
-
-            if vehicle_ids:
-                waiting = [float(conn.vehicle.getWaitingTime(v)) for v in vehicle_ids]
-                metrics["avg_waiting_time_s"] = sum(waiting) / len(waiting)
-                speeds = [float(conn.vehicle.getSpeed(v)) for v in vehicle_ids]
-                metrics["avg_speed_mps"] = sum(speeds) / len(speeds)
-            else:
-                metrics["avg_waiting_time_s"] = 0.0
-                metrics["avg_speed_mps"] = 0.0
-
-            edges = [e for e in conn.edge.getIDList() if not e.startswith(":")]
-            if edges:
-                halting = [int(conn.edge.getLastStepHaltingNumber(e)) for e in edges]
-                metrics["avg_queue_length_veh"] = sum(halting) / len(halting)
-                metrics["total_halting"] = float(sum(halting))
-            else:
-                metrics["avg_queue_length_veh"] = 0.0
-                metrics["total_halting"] = 0.0
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Metric collection partially failed: %s", exc)
-
-        travel_times = [
-            self._arrival_times[v] - self._departure_times[v]
-            for v in self._arrival_times
-            if v in self._departure_times and self._arrival_times[v] >= self._departure_times[v]
-        ]
-        metrics["avg_travel_time_s"] = sum(travel_times) / len(travel_times) if travel_times else 0.0
-        metrics["completed_trips"] = float(len(travel_times))
-
-        prefixes = tuple(self.config.emergency_vehicle_prefixes)
-        emergency_times = [
-            self._arrival_times[v] - self._departure_times[v]
-            for v in self._arrival_times
-            if v.startswith(prefixes) and v in self._departure_times
-        ]
-        metrics["emergency_travel_time_s"] = (
-            sum(emergency_times) / len(emergency_times) if emergency_times else 0.0
-        )
-        metrics["emergency_vehicles_completed"] = float(len(emergency_times))
-        metrics["applied_signal_actions"] = float(self._applied_actions)
-        return metrics
-
-    def emergency_vehicles(self) -> List[str]:
-        """IDs of emergency vehicles currently in the network (by ID prefix)."""
-        conn = self.connection
-        if conn is None or not self.is_running:
-            return []
-        prefixes = tuple(self.config.emergency_vehicle_prefixes)
-        try:
-            return [v for v in conn.vehicle.getIDList() if v.startswith(prefixes)]
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Could not list emergency vehicles: %s", exc)
-            return []
-
-    def snapshot_summary(self) -> Dict[str, Any]:
-        """Small JSON-serialisable description of the session (for status APIs)."""
-        return {
-            "running": self.is_running,
-            "ended": self.has_ended,
-            "label": self.config.label,
-            "sumocfg": str(self.config.resolved_sumocfg()),
-            "sim_time_s": self._sim.current_time if self._sim.is_running else None,
-            "traffic_lights": len(self.known_tls_ids),
-            "parking_areas": len(self._parking_area_ids()),
-            "applied_signal_actions": self._applied_actions,
-        }
+        Mirrors TrafficMind's own harness (``scripts/evaluate_signals.py``): rewrite the green durations
+        of the running program, then ``setPhase`` to the phase that is *already running* (so the signal
+        does not jump) and shorten its remaining time by what has been spent."""
+        tls = action.tls_id
+        live = self.live_state(tls)
+        info = self.program_info(tls)
+        first_green = info.green_phase_indices[0]
+        if live.phase_index != first_green or live.phase_index != action.expected_phase_index:
+            raise UnsafeActionError(f"Refusing plan for {tls}: not at the start of the cycle")
+        program_id = conn.trafficlight.getProgram(tls)
+        logic = next(lg for lg in conn.trafficlight.getAllProgramLogics(tls) if lg.programID == program_id)
+        for idx, green in action.green_plan.items():
+            ph = logic.phases[idx]
+            ph.duration = ph.minDur = ph.maxDur = float(green)
+        conn.trafficlight.setProgramLogic(tls, logic)
+        conn.trafficlight.setPhase(tls, live.phase_index)          # same phase: no jump
+        spent = live.elapsed_s if live.elapsed_s is not None else 0.0
+        conn.trafficlight.setPhaseDuration(tls, max(1.0, action.green_plan[live.phase_index] - spent))
+        self._programs.pop(tls, None)                               # re-read the program next time
+        return f"setProgramLogic({tls}, greens={dict(sorted(action.green_plan.items()))})"

@@ -1,0 +1,79 @@
+<?xml version='1.0' encoding='utf-8'?>
+<routes>
+  <trip id="park_PA_B_0" type="parker" depart="62" from="right0C0" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_A_0" type="parker" depart="78" from="top1B2" to="C0C1" departLane="best">
+    <stop parkingArea="PA_A" duration="3000" />
+  </trip>
+  <trip id="park_PA_C_0" type="parker" depart="88" from="left2A2" to="C2B2" departLane="best">
+    <stop parkingArea="PA_C" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_1" type="parker" depart="153" from="bottom1B0" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_D_0" type="parker" depart="213" from="bottom0A0" to="B2A2" departLane="best">
+    <stop parkingArea="PA_D" duration="600" />
+  </trip>
+  <trip id="park_PA_B_2" type="parker" depart="258" from="right2C2" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_A_1" type="parker" depart="274" from="top2C2" to="C0C1" departLane="best">
+    <stop parkingArea="PA_A" duration="3000" />
+  </trip>
+  <trip id="park_PA_D_1" type="parker" depart="296" from="right2C2" to="B2A2" departLane="best">
+    <stop parkingArea="PA_D" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_3" type="parker" depart="304" from="right2C2" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_C_1" type="parker" depart="367" from="right0C0" to="C2B2" departLane="best">
+    <stop parkingArea="PA_C" duration="3000" />
+  </trip>
+  <trip id="park_PA_A_2" type="parker" depart="419" from="left0A0" to="C0C1" departLane="best">
+    <stop parkingArea="PA_A" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_4" type="parker" depart="419" from="top1B2" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_E_0" type="parker" depart="431" from="top0A2" to="A0B0" departLane="best">
+    <stop parkingArea="PA_E" duration="600" />
+  </trip>
+  <trip id="park_PA_B_5" type="parker" depart="458" from="right0C0" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_D_2" type="parker" depart="496" from="right0C0" to="B2A2" departLane="best">
+    <stop parkingArea="PA_D" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_6" type="parker" depart="539" from="top0A2" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_7" type="parker" depart="652" from="bottom0A0" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_A_3" type="parker" depart="677" from="bottom1B0" to="C0C1" departLane="best">
+    <stop parkingArea="PA_A" duration="3000" />
+  </trip>
+  <trip id="park_PA_E_1" type="parker" depart="722" from="left2A2" to="A0B0" departLane="best">
+    <stop parkingArea="PA_E" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_8" type="parker" depart="724" from="bottom2C0" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_A_4" type="parker" depart="746" from="right2C2" to="C0C1" departLane="best">
+    <stop parkingArea="PA_A" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_9" type="parker" depart="768" from="left2A2" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="park_PA_C_2" type="parker" depart="789" from="left2A2" to="C2B2" departLane="best">
+    <stop parkingArea="PA_C" duration="3000" />
+  </trip>
+  <trip id="park_PA_D_3" type="parker" depart="864" from="left1A1" to="B2A2" departLane="best">
+    <stop parkingArea="PA_D" duration="3000" />
+  </trip>
+  <trip id="park_PA_B_10" type="parker" depart="896" from="left0A0" to="A1B1" departLane="best">
+    <stop parkingArea="PA_B" duration="3000" />
+  </trip>
+  <trip id="amb_1" type="ambulance" depart="1500" from="left1A1" to="C1right1" departLane="best" departSpeed="max" />
+</routes>

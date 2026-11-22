@@ -1,478 +1,177 @@
-# Traffora-AI — Central Orchestrator
+# Traffora-AI Central Orchestrator
 
-The orchestrator is the composition root of Traffora-AI. It runs **one** SUMO
-session, lets the three existing agents observe that session, resolves their
-recommendations by a fixed priority order, and is the only component allowed to
-write to a traffic light — and only after an independent safety check.
+Coordinates **TrafficMind**, **GreenCorridor** and **ParkSense** over **one shared SUMO simulation**.
+It collects their outputs into one city state, resolves conflicts with fixed priority rules, validates every
+traffic-signal change with an independent safety layer, and only then applies it to SUMO.
 
-Nothing in this package rewrites the agents. `backend/agents/traffic_mind`,
-`backend/agents/green_corridor` and `backend/agents/park_sense` are used
-exactly as they ship; the orchestrator wraps them in adapters.
+> The three agents are **unchanged** (`git diff` against the merged baseline touches no agent file).
+> No language model controls any signal: the decision engine and safety validator are plain, deterministic Python.
 
----
+## 1. Integration strategy (what was found in the agents, and what the orchestrator does about it)
 
-## 1. Architecture
+| Finding (read from the source) | Consequence | Orchestrator solution |
+|---|---|---|
+| The agents were built on **three different SUMO networks** (`traffic_mind` 3x3 grid, `green_corridor` 5x5 grid, `park_sense` custom). | A single shared session needs a single network. | `simulation/orchestrator/build_scenario.py` builds one scenario on TrafficMind's 3x3 grid (the only network its trained models are valid for), adding the ambulance, five parking areas and parking vehicles. Every edge/junction ID is read from the net file; nothing is hardcoded. |
+| TrafficMind owns a `SimulationInterface` (labelled TraCI connection) but never steps SUMO; `attach_simulation(sim)` is its documented entry. | Reuse it. | `SimulationCoordinator` creates that `SimulationInterface` once and `TrafficMindAdapter` calls `attach_simulation(sim)`. |
+| GreenCorridor's components accept any TraCI connection, but `PriorityManager` **writes** `trafficlight.setPhaseDuration` straight to SUMO. | Would bypass decision engine and validator. | The adapter gives GreenCorridor a `GatedTraciConnection`: reads pass through, the one write is **captured as a proposal**, every other `trafficlight.set*` raises `DIRECT_SIGNAL_CONTROL_BLOCKED`. |
+| ParkSense reads occupancy via the **global** `traci` module. | Would depend on global connection state. | The adapter reads `parkingarea.getVehicleIDs` from the shared connection and feeds ParkSense's public `monitor.sync_zone`. |
+| ParkSense resolves a destination *name* (`"hospital"`) from **its own default zones file**. | Distances would be measured on the wrong map. | The adapter passes the hospital as coordinates taken from the shared `zones.json`. |
+| TrafficMind advice uses *stage ids*; SUMO uses *phase indices*. | Needs translation. | `converters.signal_actions_from_traffic_mind` maps stages to phases through TrafficMind's own program model. |
+| TrafficMind: "call `advisor.set_current_plan` after a plan is installed". | Next advice must be measured against the running plan. | `TrafficMindAdapter.on_action_applied`. |
+| All three share `pydantic`, `numpy`, `pandas`, `scikit-learn`; only TrafficMind pins `traci>=1.20`, `sumolib>=1.20`; GreenCorridor needs `networkx` (no requirements file in the supplied zip). | No version conflicts found. | `requirements.txt` here adds nothing new. |
+
+## 2. Architecture
 
 ```
-                        ┌──────────────────────────────┐
-                        │      TrafforaOrchestrator    │
-                        │  (composition root, run_step)│
-                        └───────────────┬──────────────┘
-                                        │
-        ┌───────────────┬───────────────┼───────────────┬────────────────┐
-        │               │               │               │                │
-┌───────▼──────┐ ┌──────▼───────┐ ┌─────▼──────┐ ┌──────▼──────┐ ┌───────▼────────┐
-│ AgentRegistry│ │ EventManager │ │  Decision  │ │   Safety    │ │  Simulation    │
-│  (adapters)  │ │ (priority +  │ │   Engine   │ │  Validator  │ │  Coordinator   │
-│              │ │  dedupe)     │ │ (P1>P2>P3) │ │ (gate)      │ │ (one TraCI)    │
-└───────┬──────┘ └──────┬───────┘ └─────┬──────┘ └──────┬──────┘ └───────┬────────┘
-        │               │               │               │                │
-        └───────────────┴───────┬───────┴───────────────┴────────────────┘
-                                │
-                        ┌───────▼────────┐
-                        │  SharedState   │  (thread-safe, RLock)
-                        │  CityState /   │
-                        │  metrics /     │
-                        │  decisions     │
-                        └────────────────┘
+                 +------------------------------ Orchestrator.run_step() ------------------------------+
+SUMO (1 session) |  step -> poll agents -> shared state -> events -> decision engine -> safety validator |
+   ^   |         |                                                                          |           |
+   |   v         |   TrafficMind adapter   GreenCorridor adapter (gated)   ParkSense adapter           v
+SimulationCoordinator <---------------- apply ONLY APPROVED actions ------------------------- approved actions
 ```
-
-### One control cycle (`run_step`)
-
-1. `coordinator.step(n)` — advance the shared SUMO session.
-2. `_collect(now)` — sample every available agent (throttled by
-   `decision_interval_s`). A failing agent degrades; it never aborts the cycle.
-3. `process_events(snapshots)` — publish agent events, fold payloads into shared
-   state, then drain the queue in priority order.
-4. `state.snapshot()` — build an immutable `CityState`.
-5. `decisions.decide(...)` — deterministic, priority-ordered decisions.
-6. `_validate_and_apply(...)` — safety-validate every signal action; apply only
-   `VALID` ones.
-7. Record decisions, measured metrics and cycle latency.
-
-Steps 4–6 are pure Python over dictionaries, so they are unit-testable with no
-SUMO installed.
-
-### Module map
 
 | File | Responsibility |
-| --- | --- |
-| `exceptions.py` | Typed error hierarchy with `to_dict()` for API responses |
-| `config.py` | `OrchestratorConfig`, `SafetyLimits`, `DecisionSettings`, logging setup |
-| `schemas.py` | All Pydantic models and enums (single source of truth) |
-| `shared_state.py` | Thread-safe latest city state, agent health, decisions, metrics |
-| `agent_registry.py` | `AgentAdapter` base + the three adapters + registry |
-| `event_manager.py` | Priority queue with validation, dedupe and history |
-| `decision_engine.py` | Deterministic P1/P2/P3 resolution |
-| `safety_validator.py` | Independent gate for every signal write |
-| `simulation_coordinator.py` | The only module that imports TraCI |
-| `orchestrator.py` | Composition root + FastAPI-ready read methods |
-| `scripts/run_orchestrator.py` | CLI runner, writes a measured JSON report |
-| `scripts/run_demo.py` | Narrated demonstration timeline |
+|---|---|
+| `schemas.py` | All Pydantic contracts and enums (see section 4). |
+| `converters.py` | Agent output -> orchestrator contract (explicit, tested on real recorded outputs). |
+| `adapters.py` | One adapter per agent over its real public interface; health tracking; the traffic-light gate. |
+| `agent_registry.py` | Registers agents, tracks availability, contains initialisation failures. |
+| `shared_state.py` | Thread-safe city state; readers receive deep copies; no module globals. |
+| `event_manager.py` | Validation, duplicate prevention, priority ordering, error-safe processing. |
+| `decision_engine.py` | Deterministic priority rules and conflict resolution. |
+| `safety_validator.py` | Independent validation against the live signal program. |
+| `simulation_coordinator.py` | The single shared SUMO session; the only code that writes to a signal. |
+| `orchestrator.py` | The workflow; `initialize / start / run_step / process_events / get_city_state / get_system_status / shutdown`. |
+| `service.py` | FastAPI-ready service (no web framework imported). |
+| `metrics.py`, `config.py`, `exceptions.py` | Measured metrics, settings, error codes. |
 
----
+## 3. How the three agents communicate
 
-## 2. Agent integration
+Agents never call each other. Each step the orchestrator polls them and converts their outputs:
 
-The agents return three different shapes, so adapters normalise them:
+* **TrafficMind** (every 5 s): `get_traffic_status -> detect_congestion -> predict_congestion -> generate_signal_recommendation` -> `TrafficState`, congestion/prediction events, `SignalAction`s (`APPLY_GREEN_PLAN`, `EXTEND_GREEN`, `END_GREEN_EARLY`). A forecast with `method: persistence` is not treated as a prediction. A failed forecast (for example a model/scikit-learn mismatch) degrades TrafficMind but does not stop the cycle.
+* **GreenCorridor** (every step): `EmergencyDetector.update`, `plan_for_vehicle(apply=False)`, `generate_signal_priority_request`, `IntersectionMonitor.status`, `JourneyMonitor` -> `EmergencyEvent`, detection / route / priority / release / cleared events, and its captured `setPhaseDuration` calls as `EXTEND_GREEN` / `TRUNCATE_GREEN` / `RESTORE_PHASE` proposals. The orchestrator never changes the ambulance's route (route problems are reported as events only).
+* **ParkSense** (every 5 s): real parking-area occupancy -> `get_parking_analytics` + `recommend_parking` -> `ParkingState`, occupancy-change and (edge-triggered) demand-alert events, ranked `ParkingRecommendation`s; a recommendation is flagged as an *alternative* when the zone nearest the destination is full or at/above 80 % occupancy or expected High demand.
 
-* **TrafficMind** — Pydantic models (`model_dump()`).
-* **GreenCorridor / ParkSense** — dataclasses with `to_dict()`.
-* Some helpers already return plain dicts.
+## 4. Common schemas
 
-`agent_registry._as_dict()` handles all three, so the orchestrator only ever
-works on dictionaries. Adapters call the agents' **existing** public entry
-points; no agent file is modified.
+`CityState`, `TrafficState`, `EmergencyEvent`, `ParkingState`, `AgentStatus`, `AgentRecommendation`, `SignalAction`, `ParkingRecommendation`, `OrchestratorDecision`, `SystemMetrics`, `EventPriority` (+ the event envelope `OrchestratorEvent`). Enums: `EventType`, `EventStatus`, `DecisionStatus`, `ActionKind`, `ActionPurpose`, `AgentHealth`, `ControlMode`. All have timestamps, are `extra="forbid"`, and serialise with `model_dump(mode="json")`.
+`SystemMetrics` fields are `None` when not measured, never guessed (for example `parking_search_time_s` is always `None`: this simulation has no search phase to measure).
 
-| Adapter | Wraps | Produces |
-| --- | --- | --- |
-| `TrafficMindAdapter` | TrafficMind monitoring/analytics | `TrafficState`, congestion events, green-extension recommendations |
-| `GreenCorridorAdapter` | GreenCorridor detection + route monitoring | `EmergencyEvent`, `SIGNAL_PRIORITY_REQUEST` events, preemption actions |
-| `ParkSenseAdapter` | ParkSense occupancy + demand | `ParkingState`, occupancy/demand events, ranked zone advice |
+## 5. Event priorities and conflict resolution
 
-Every adapter inherits `AgentAdapter.collect()`, which wraps `_collect()` in a
-`try/except`: an exception marks the agent `DEGRADED` and returns an empty
-snapshot instead of breaking the cycle.
+| Priority | Domain | Rule |
+|---|---|---|
+| `P1_EMERGENCY` | GreenCorridor | Always first. Junctions with a granted request, the one being crossed and the next 2 on the route are **locked**; TrafficMind actions there are `SUPERSEDED` (`EMERGENCY_VS_TRAFFIC`). The lock is held 10 s after the vehicle clears, then ordinary optimisation resumes. Two emergency actions for one junction: earliest ETA wins. |
+| `P2_TRAFFIC` | TrafficMind | Acted on only if urgency is medium/high, a plan moves >= 5 s of green, the junction is not in its 60 s cooldown (no needless switching) and it does not clash with another action for the same junction (plan beats immediate tweak). |
+| `P3_PARKING` | ParkSense | Advisory only, never touches signals. A zone on the active emergency route is `DEFERRED` (`PARKING_VS_EMERGENCY`); a zone behind a HIGH-congested junction loses to a calmer one (`TRAFFIC_VS_PARKING`). |
 
-Agents stay independently testable — their own suites run unchanged (see §6).
+Events are processed P1 > P2 > P3, then oldest first; the same situation inside 30 simulated seconds is a `DUPLICATE`; a handler error marks only that event `FAILED`.
 
----
+## 6. Safety validation
 
-## 3. Schemas
+Every `SignalAction` is re-checked against the program **SUMO is actually running** (phases read with `getAllProgramLogics`, live phase, remaining and spent time). Outcomes: `ACCEPT`, `REJECT` (never sent), `DEFER` (valid but not now).
+Rules include: simulation running; junction exists; action fresh (phase unchanged since proposed); **yellow/all-red phases are never altered**; a green may only end if a yellow/all-red follows; min/max green (emergency has its own floors); max extension; max cycle; max change per step; every stage served; plan only at the start of the cycle (`DEFER` otherwise); emergency actions need an *active* emergency vehicle whose route includes that junction, ETA and distance in range; ordinary actions on an emergency junction are rejected even if the engine let them through. There is **no action that writes a phase state string or jumps to another phase**, so conflicting movements cannot be given green by the orchestrator. If the validator itself crashes it fails closed (`REJECT`). `SimulationCoordinator.apply` additionally refuses any action not `APPROVED` *in the current step*.
+Limits live in `config.SafetyConfig` (defaults mirror TrafficMind's own: 15-45 s green, 10 s change, 90 s cycle).
 
-All models are Pydantic v2, JSON-serialisable (`model_dump(mode="json")`), and
-use `ConfigDict(extra="ignore")` so an agent adding a field cannot break the
-orchestrator.
-
-| Model | Purpose |
-| --- | --- |
-| `CityState` | One instant of the city: traffic, emergencies, parking, agents, latest decision |
-| `TrafficState` | Vehicle count, waiting time, queue length, congestion level, per-junction levels |
-| `EmergencyEvent` | One emergency vehicle: id, tls, distance, ETA, route |
-| `ParkingState` / `ParkingZoneState` | Per-zone and aggregate occupancy |
-| `AgentStatus` | `agent`, `health`, `available`, `message`, `latency_ms` |
-| `AgentRecommendation` | Normalised agent output: signal actions, parking advice, explanation |
-| `SignalAction` | A proposed write: `tls_id`, `duration_s`, `phase_index`, provenance |
-| `ParkingRecommendation` | Advisory zone ranking |
-| `OrchestratorDecision` | Final decision + `validation` + `applied` + `rejected_reason` |
-| `ValidationResult` | `VALID` / `REJECTED` / `DEFERRED` with reasons |
-| `SystemMetrics` | Measured metrics only |
-| `SystemStatus` | Running flag, config, agents, counters, metrics |
-| `Event` | id, type, source agent, timestamp, priority, payload, status, `dedupe_key` |
-
-Enums: `EventPriority` (EMERGENCY=1, TRAFFIC=2, PARKING=3), `EventType`,
-`EventStatus`, `AgentName`, `AgentHealth`, `DecisionType`, `ActionType`,
-`ValidationStatus`.
-
----
-
-## 4. Event priorities and conflict resolution
-
-`EventManager` orders by `(priority, timestamp, sequence)`, so an emergency
-event always drains before a traffic event of the same tick, and ties are FIFO.
-
-Duplicate suppression uses `Event.stable_key()`: an explicit `dedupe_key` when
-the agent supplies one, otherwise `type|agent|junction_id|tls_id|vehicle_id|
-zone_id`. The window is `event_dedupe_window_s` (default 30 s).
-
-`DecisionEngine` resolves conflicts with a fixed order:
-
-1. **P1 — Emergency.** A GreenCorridor preemption always wins. Any TrafficMind
-   action for the same light is dropped for that step. Two emergency vehicles
-   targeting one light produce **one** write (the longer hold wins,
-   deterministically). A light is written at most once per
-   `signal_action_cooldown_s`, so a preemption cannot pin a green forever.
-2. **P2 — Traffic.** Only applied where no emergency owns the light, only when
-   the junction level is in `traffic_action_levels` (default `HIGH`), and
-   rate-limited per light by `traffic_cooldown_s` to avoid unnecessary
-   switching.
-3. **P3 — Parking.** Advisory only. `_parking_decisions()` never emits a signal
-   action, so it cannot interfere with P1 or P2.
-
-There is no LLM and no randomness in this path. Same inputs → same decisions.
-
----
-
-## 5. Safety validation
-
-`SafetyValidator` is independent of the decision engine: the coordinator refuses
-to write anything that does not carry a `VALID` result, and refuses the **whole
-batch** if one action is invalid (no half-updated junctions).
-
-Rules enforced:
-
-* Only `SET_PHASE_DURATION` / `RESTORE_SIGNAL` are permitted.
-* The traffic light must exist in the running network (`require_known_tls`).
-* `duration_s` must be positive and finite.
-* No live state → `DEFERRED` (never guessed).
-* **Clearance intervals (yellow / all-red) are untouchable.**
-* **The phase index may never change.** A different index could introduce a
-  conflicting green, so it is rejected. Because the program's own conflict-free
-  phase sequence stays in force, two conflicting simultaneous greens are
-  structurally impossible.
-* Minimum green: `max(min_green_s, program minDur)`; emergency preemption uses
-  `min_emergency_green_s` instead (preemption is the one legitimate reason to
-  cut a green short).
-* Maximum green measured over the **whole phase**.
-* `min_remaining_green_s`, `max_extension_s`, `max_cycle_s`.
-* Emergency provenance: an emergency action must name a vehicle, and a
-  non-emergency action may not claim one.
-
-### The `setPhaseDuration` subtlety
-
-`setPhaseDuration` sets the **remaining** duration of the running phase, and
-SUMO ends the phase once that many seconds have elapsed *in* it. The green
-actually served by a write is therefore `max(elapsed, requested)` — not
-`elapsed + requested`, and not `requested` alone. The validator uses that
-figure for both the minimum and maximum green checks; using the wrong one let a
-sequence of short holds pin a phase green indefinitely (caught by a regression
-test).
-
-### Signal program
-
-`simulation/orchestrator/signals.add.xml` (generated by
-`scripts/build_signal_programs.py`) re-declares the network's own link mapping
-under `programID="orchestrator"`, with explicit all-red clearance after every
-yellow and declared `minDur`/`maxDur` (green 15–60 s, yellow 3 s, all-red 2 s).
-The coordinator activates it once at startup with `trafficlight.setProgram`.
-SUMO refuses two `tlLogic` entries with the same id + programID, which is why a
-distinct program ID is required.
-
----
-
-## 6. Setup and execution
-
-### Requirements
-
-Python 3.10+, `sumo` on `PATH`, and the orchestrator requirements:
+## 7. Setup (Windows PowerShell, repository root)
 
 ```powershell
-pip install -r requirements-orchestrator.txt
+# 1. SUMO (installer from https://sumo.dlr.de/docs/Downloads.php), then in a NEW terminal:
+setx SUMO_HOME "C:\Program Files (x86)\Eclipse\Sumo"      # adjust to your SUMO folder; restart the terminal
+sumo --version
+
+# 2. Python environment
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r backend/agents/traffic_mind/requirements.txt
+pip install -r backend/agents/park_sense/requirements.txt
+pip install networkx
+# If TrafficMind reports MODEL_LOAD_ERROR, retrain with your scikit-learn (see backend/agents/traffic_mind/README.md section 5).
+
+# 3. Build the shared scenario (pure Python, already committed; rerun to change the ambulance departure time)
+python simulation/orchestrator/build_scenario.py --ambulance-depart 1500
 ```
 
-> There is no root `requirements.txt` in this repository — each component ships
-> its own file (`requirements-greencorridor.txt`,
-> `backend/agents/*/requirements.txt`, and `requirements-orchestrator.txt` for
-> this package). `requirements-orchestrator.txt` is the union needed to run the
-> orchestrator, because it imports all three agents.
->
-> The sklearn pin matters: the shipped TrafficMind models were pickled with
-> 1.9.1 and raise on unpickle under other versions. With 1.7.2 the full
-> TrafficMind suite passes (253 tests), so the pin is in the requirements file.
-
-### Run the orchestrator (Windows PowerShell)
+## 8. Run
 
 ```powershell
-# default scenario, 1800 s
-python -m backend.orchestrator.scripts.run_orchestrator
+# Demo, all three agents, live narration from the real run (ambulance departs at 1500 s)
+python -m backend.orchestrator.scripts.run_orchestrator --until 2400
 
-# 900 s, 2x demand, write a JSON report
-python -m backend.orchestrator.scripts.run_orchestrator --end 900 --scale 2 --json-out runs/full.json
+# Same scenario with the SUMO window
+python -m backend.orchestrator.scripts.run_orchestrator --until 2400 --gui
 
-# with the SUMO GUI
-python -m backend.orchestrator.scripts.run_orchestrator --gui
+# One mode only
+python -m backend.orchestrator.scripts.run_orchestrator --mode trafficmind --until 2400
+python -m backend.orchestrator.scripts.run_orchestrator --mode fixed --until 2400
 
-# fixed-time baseline: agents still observe, nothing is written to SUMO
-python -m backend.orchestrator.scripts.run_orchestrator --no-signal-control --json-out runs/fixed.json
-
-# TrafficMind only
-python -m backend.orchestrator.scripts.run_orchestrator --no-emergency --no-parking --json-out runs/traffic.json
+# Fixed-time vs TrafficMind-only vs full Traffora-AI on identical conditions (same scenario, seed, end time)
+python -m backend.orchestrator.scripts.run_orchestrator --compare --until 2400 --seed 42
 ```
+Results are written to `simulation/orchestrator/results/*.json` (git-ignored). Run the shared scenario by hand:
+`sumo-gui -c simulation/orchestrator/scenarios/orchestrator_surge.sumocfg`.
 
-### Demonstration
+**The demonstration scenario** (surge profile): normal traffic -> TrafficMind detects rising congestion on the centre junctions (surge from 1200 s) -> ParkSense sees the zones fill (cars really park in SUMO parking areas) and recommends an alternative -> the ambulance `amb_1` enters at 1500 s on the busiest approach -> GreenCorridor requests priority -> the engine locks those junctions against TrafficMind -> the validator checks each transition -> approved actions are applied -> after the ambulance passes and the hold expires, ordinary optimisation resumes. The script prints the events/decisions as they happen, from the live run.
+
+## 9. Tests
 
 ```powershell
-python -m backend.orchestrator.scripts.run_demo --end 900 --scale 2 --json-out runs/demo.json
+python -m pytest backend/orchestrator/tests -q          # orchestrator
+python -m pytest backend/agents -q                      # the three agents (unchanged)
 ```
+Tests that need SUMO (`test_real_sumo_*`) are **skipped** when SUMO/TraCI are missing, not failed. Unit and workflow tests use an in-memory stand-in for SUMO (`tests/conftest.py::FakeWorld`), real recorded TrafficMind outputs (`docs/traffic_mind/examples`), and the real ParkSense agent; the GreenCorridor stand-ins write through the real gate. None of that is presented as a SUMO result.
 
-### Three-way comparison
+## 10. Example orchestration output
 
-```powershell
-bash scripts/run_comparison.sh
-```
-
-(On Windows, run the three `run_orchestrator` commands above; the shell script
-is just a wrapper.)
-
-### HTTP API
-
-`backend/orchestrator/api.py` exposes the service methods over FastAPI. It is a
-transport layer only: it never decides, never validates and never writes to
-SUMO. Importing the module does **not** start SUMO — the orchestrator is built
-lazily on the first request that needs it.
-
-```powershell
-# serve on http://127.0.0.1:8000, interactive docs at /docs
-python -m backend.orchestrator.api --port 8000
-
-# or with uvicorn directly
-uvicorn backend.orchestrator.api:app --port 8000
-```
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Liveness probe; never builds the orchestrator |
-| `GET` | `/status` | Config, agent health, pending events, metrics |
-| `POST` | `/simulation/start` | Initialise SUMO + agents, mark running |
-| `POST` | `/simulation/stop` | Close the shared SUMO session |
-| `POST` | `/simulation/step?n=1` | Advance `n` steps; returns the new decisions |
-| `GET` | `/city-state` | Latest traffic / emergency / parking / agent snapshot |
-| `GET` | `/agents` | One health entry per agent |
-| `GET` | `/decisions/latest` | Most recent decision, or `null` before cycle 1 |
-| `GET` | `/decisions?limit=50` | Decision history, newest first |
-| `GET` | `/events?limit=100` | Recent events, oldest first |
-| `GET` | `/emergency` | Active emergency vehicles plus emergency events |
-| `GET` | `/analytics/traffic` | Waiting time, queue length, travel time |
-| `GET` | `/analytics/parking` | Occupancy and search time |
-| `GET` | `/metrics` | Every measured metric, nothing estimated |
-
-The simulation is advanced **explicitly** via `POST /simulation/step`, so there
-is no background thread racing the caller and the HTTP surface stays
-deterministic. Calling `/simulation/step` while stopped returns `409` with a
-stable error code:
+From the workflow test on the SUMO stand-in (**not** a real SUMO run), junction A1, ambulance ETA 15 s:
 
 ```json
-{"error": {"code": "SIMULATION_NOT_RUNNING", "message": "the simulation is not running; call POST /simulation/start first"}}
+{
+  "decision_id": "dec-fa3c9a02810f",
+  "sim_time_s": 10.0,
+  "governing_rule": "P1_EMERGENCY",
+  "emergency_active": true,
+  "reasons": [
+    "emergency active on amb_1; junctions locked for ordinary traffic: A1, B1",
+    "P1 emergency: TRUNCATE_GREEN on A1 for amb_1 (ETA 15s)"
+  ],
+  "conflicts": [],
+  "signal_actions": [
+    {
+      "tls_id": "A1",
+      "kind": "TRUNCATE_GREEN",
+      "source_agent": "green_corridor",
+      "status": "APPLIED",
+      "duration_s": 4.0,
+      "vehicle_id": "amb_1",
+      "eta_s": 15.0,
+      "validation": "ACCEPT",
+      "rules_checked": 14
+    }
+  ]
+}
 ```
 
-A typical dashboard loop:
+## 11. FastAPI integration
 
-```powershell
-curl -X POST http://127.0.0.1:8000/simulation/start
-curl -X POST "http://127.0.0.1:8000/simulation/step?n=30"
-curl http://127.0.0.1:8000/city-state
-curl http://127.0.0.1:8000/analytics/traffic
-curl -X POST http://127.0.0.1:8000/simulation/stop
+No FastAPI app exists in the repository, so none was created. `service.OrchestratorService` provides the methods a router needs: `start_simulation`, `stop_simulation`, `get_status`, `get_city_state`, `get_agent_status`, `get_latest_decision` / `get_decisions`, `get_emergency_events`, `get_traffic_analytics`, `get_parking_analytics`, `get_metrics` (all return JSON-ready dicts; the simulation runs in a background thread).
+
+```python
+# future backend/main.py
+service = OrchestratorService()
+@router.post("/simulation/start")  def start(): return service.start_simulation()
+@router.get("/city-state")          def state(): return service.get_city_state()
 ```
 
-### Deployment
+## 12. Known limitations
 
-The API is a normal long-lived process, so it needs a container host rather
-than a serverless platform. The repository ships `Dockerfile`, `.dockerignore`
-and `render.yaml` for Render; Railway and Fly.io accept the same Dockerfile
-unchanged. `requirements-orchestrator-linux.txt` adds the `eclipse-sumo` wheel,
-which supplies the `sumo` and `netconvert` binaries on Linux, and the entry
-point honours `$PORT` and binds `0.0.0.0` when it is injected.
-
-Vercel cannot host this service: it is static/serverless only, and the
-orchestrator owns a long-lived SUMO subprocess, a TraCI socket and in-memory
-state across requests. See [`DEPLOYMENT.md`](../../DEPLOYMENT.md) at the
-repository root for the full reasoning and the step-by-step Render procedure.
-
----
-
-## 7. Testing
-
-```powershell
-# whole orchestrator suite
-python -m pytest backend/orchestrator/tests -q
-
-# individual modules
-python -m pytest backend/orchestrator/tests/test_safety_validator.py -q
-python -m pytest backend/orchestrator/tests/test_decision_engine.py -q
-python -m pytest backend/orchestrator/tests/test_integration_mocked.py -q
-
-# real-SUMO end-to-end (skips automatically if SUMO is absent)
-python -m pytest backend/orchestrator/tests/test_simulation_e2e.py -q
-```
-
-### Actual results (measured, not estimated)
-
-| Suite | Result |
-| --- | --- |
-| `test_shared_state.py` | 11 passed |
-| `test_event_manager.py` | 13 passed |
-| `test_safety_validator.py` | 16 passed |
-| `test_agent_registry.py` | 10 passed |
-| `test_decision_engine.py` | 13 passed |
-| `test_orchestrator.py` | 16 passed |
-| `test_simulation_coordinator.py` | 15 passed |
-| `test_integration_mocked.py` | 4 passed |
-| `test_simulation_e2e.py` (real SUMO) | 7 passed |
-| `test_api.py` (FastAPI, fakes) | 17 passed |
-| `test_api_e2e.py` (FastAPI + real SUMO) | 8 passed |
-| **Orchestrator total** | **131 passed** |
-| TrafficMind (regression) | 253 passed |
-| GreenCorridor (regression) | 138 passed |
-| ParkSense (regression) | 110 passed |
-
-The real-SUMO test discovers 21 traffic lights and 5 parking areas in
-`unified.sumocfg`, asserts that SUMO actually advanced and vehicles departed,
-and asserts that every applied signal decision carries a `VALID` validation
-record.
-
-`test_api_e2e.py` repeats that check through the HTTP surface: it starts a real
-simulation over the API, steps it, and verifies the JSON carries measured
-figures and that the coordinator's write count still equals the number of
-accepted signal actions — so the API cannot become a way to bypass the safety
-validator.
-
----
-
-## 8. Example output
-
-`python -m backend.orchestrator.scripts.run_demo --end 900 --scale 2`
-(seed 42, demand ×2) produced this timeline from live agent output:
-
-```
--- Agents initialised against the shared SUMO session ----------------------
-   green_corridor READY      monitoring emergency vehicles
-   park_sense     READY      5 parking zones loaded
-   traffic_mind   READY      attached to shared simulation
-
--- Control loop ------------------------------------------------------------
-   t=     0s  PARKING      Parking optimisation (P3, advisory): recommend PA_D
-                            (15 free spaces, 0.0% occupied). This decision
-                            cannot change a traffic signal.
-   t=   145s  EMERGENCY    Emergency priority (P1): GreenCorridor requested
-                            preemption at A2. Active vehicles: amb_1 -> A2
-                            (ETA 17.9s); amb_1.1 -> A2 (ETA 19.6s) TrafficMind
-                            actions for these lights are suppressed this step.
-                safety: VALID (all safety rules passed)
-                applied to SUMO: True
-   t=   295s  CONGESTION   Traffic optimisation (P2): 1 green extension(s) at
-                            D2. Only lights with HIGH congestion and no active
-                            emergency request were adjusted.
-
--- Measured results --------------------------------------------------------
-   simulated time            : 900s
-   vehicles departed/arrived : 616 / 597
-   average waiting time      : 3.329s
-   average queue length      : 0.538 veh/edge
-   average travel time       : 149.235s
-   emergency travel time     : 206.5s
-   emergency response time   : 22.5s
-   parking occupancy         : 27.45%
-   accepted / rejected       : 191 / 0
-   processing latency        : 42.039ms
-   agent availability        : 100.0%
-
--- Safety ------------------------------------------------------------------
-   signal decisions applied  : 3
-   signal decisions rejected : 0
-   applied without VALID     : 0  (must be 0)
-```
-
-### Comparison (900 s, scale 2, seed 42 — identical demand and seed)
-
-| Metric | Fixed-time | TrafficMind only | Full Traffora-AI |
-| --- | --- | --- | --- |
-| Vehicles departed / arrived | 616 / 591 | 616 / 595 | 616 / 597 |
-| Avg waiting time (s) | 3.523 | 3.424 | 3.329 |
-| Avg queue length (veh/edge) | 0.559 | 0.543 | 0.538 |
-| Avg travel time (s) | 148.020 | 147.974 | 149.235 |
-| Emergency travel time (s) | 262.5 | 262.5 | **206.5** |
-| Emergency response time (s) | — | — | 22.5 |
-| Parking occupancy (%) | 27.45 | — | 27.45 |
-| Accepted / rejected decisions | 180 / 16 | 3 / 0 | 191 / 0 |
-| Orchestrator latency (ms) | 40.836 | 19.093 | 41.540 |
-| Agent availability (%) | 100.0 | 100.0 | 100.0 |
-
-**How to read this honestly.** Under this demand the network is not saturated,
-so the traffic-signal effect is small: waiting time improves by ~0.19 s
-(3.523 → 3.329, about 5 %) and queue length by ~0.02 veh/edge, which is within
-run-to-run noise. The clear, reproducible effect is on the emergency vehicle:
-travel time drops from 262.5 s to 206.5 s (−56 s, ~21 %) because GreenCorridor's
-preemption is actually applied. Average travel time is *slightly worse* in the
-full configuration (149.235 vs 148.020 s) — preemption delays cross traffic, and
-that trade-off is intentional. No percentage here is extrapolated beyond the
-measured runs.
-
-The fixed-time row reports 16 rejected decisions because signal control is
-disabled in baseline mode; those rejections are the baseline switch itself, not
-safety failures.
-
----
-
-## 9. Known limitations
-
-* **Demand is light.** The 5×5 grid at scale 2 does not saturate, so traffic
-  optimisation has little headroom. A higher `--scale` (3+) is needed to show a
-  large signal-control benefit, and at that level the network can gridlock.
-* **Parking search time is not measured.** ParkSense does not expose it, so
-  `parking_search_time_s` is `null` rather than estimated.
-* **The HTTP layer is a thin transport only.** `api.py` mounts the service
-  methods on FastAPI and does no control work: it never decides, never
-  validates and never writes to SUMO. The simulation is advanced explicitly
-  through `POST /simulation/step`, so nothing runs on a background thread.
-* **Parking is advisory only.** No routing of vehicles to the recommended zone
-  is implemented; the recommendation is surfaced for the dashboard.
-* **Single scenario.** Everything runs on the GreenCorridor 5×5 network. The
-  original TrafficMind and ParkSense networks are not merged into it.
-* **Emergency vehicles can duplicate.** SUMO may report `amb_1` and `amb_1.1`
-  for the same physical vehicle; both are tracked separately.
-
-### Future work
-
-* Stream `CityState` over WebSocket instead of polling `/city-state`.
-* Feed parking recommendations into vehicle routing.
-* Add a saturated-demand scenario for a meaningful signal-control benchmark.
-* Measure parking search time from actual cruising distance.
-
----
-
-## 10. Git
-
-All work is on the `integration` branch only. Agent files are untouched; the
-orchestrator is additive (`backend/orchestrator/`, `simulation/orchestrator/`,
-`scripts/`).
+* **Not yet run against real SUMO by the author of this change**: the development sandbox had no SUMO/TraCI. The scenario files are validated structurally (IDs, lane lengths, file references) but the real-SUMO tests and the demo/comparison commands must be run on a machine with SUMO. No performance figure is claimed anywhere.
+* The comparison uses one seed per mode; treat differences as indicative.
+* TrafficMind's trained models were pickled with scikit-learn 1.7; with a different version `predict_congestion` returns `MODEL_LOAD_ERROR`. The orchestrator then continues without forecasts (TrafficMind marked DEGRADED).
+* GreenCorridor's `PriorityManager` assumes its `setPhaseDuration` was applied. If the validator rejects it, GreenCorridor's internal request state says "granted" while SUMO did not change; it simply proposes again on the next step. Its `_restore` can ask to give the *current* phase its full programmed duration again; the validator accepts that only if the resulting green stays within limits.
+* GreenCorridor and ParkSense were developed on other networks; only TrafficMind's grid is used here, so GreenCorridor's own measured 23 % result does not transfer.
+* ParkSense's demand model uses a simulated clock (`OrchestratorConfig.sim_clock_start`, default 08:00) because it expects a time of day; its training history is synthetic.
+* Parking search time is not measurable here (parking vehicles are scripted to stop at an area). Emergency "priority response time" is the delay from the priority request to the first applied action for it.
+* TrafficMind's plan installation follows its own harness (`evaluate_signals.py`), which needs `setProgramLogic`; it is only done at the start of a cycle.
+* The orchestrator does not reroute the ambulance, and the dashboard is not built.

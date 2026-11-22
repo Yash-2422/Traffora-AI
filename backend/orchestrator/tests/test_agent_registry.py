@@ -1,150 +1,102 @@
-"""Unit tests for the agent registry and its failure isolation.
-
-The registry is the only place the orchestrator touches the three agents, so
-these tests pin the contract: registration, lookup, initialisation failures
-that must not cascade, and collection that degrades gracefully.
-"""
-
-from __future__ import annotations
-
 import pytest
 
-from backend.orchestrator.agent_registry import (
-    AgentAdapter,
-    AgentRegistry,
-    AgentSnapshot,
-    _as_dict,
-)
-from backend.orchestrator.exceptions import AgentInitializationError, AgentNotFoundError
-from backend.orchestrator.schemas import AgentHealth, AgentName, AgentStatus
+from backend.orchestrator.adapters import AgentContext, AgentOutput, TrafficMindAdapter
+from backend.orchestrator.agent_registry import AgentRegistry, build_default_registry
+from backend.orchestrator.exceptions import AgentInitializationError, AgentUnavailableError
+from backend.orchestrator.schemas import AgentHealth, AgentName, ControlMode
+from backend.orchestrator.simulation_coordinator import SimulationCoordinator
+from backend.orchestrator.config import OrchestratorConfig
 
-from .conftest import FakeCoordinator
-
-
-class StubAdapter(AgentAdapter):
-    """A real ``AgentAdapter`` subclass with scripted behaviour."""
-
-    def __init__(self, name: AgentName, *, fail_init: bool = False,
-                 fail_collect: bool = False) -> None:
-        super().__init__()
-        self.name = name
-        self._fail_init = fail_init
-        self._fail_collect = fail_collect
-        self.initialised = False
-        self.shutdown_called = False
-
-    def initialize(self, coordinator) -> None:
-        if self._fail_init:
-            self._mark_failed("scripted init failure")
-            raise AgentInitializationError("scripted init failure")
-        self.initialised = True
-        self._status = AgentStatus(agent=self.name, health=AgentHealth.READY,
-                                   available=True, message="ready")
-
-    def collect(self, coordinator, timestamp_s: float) -> AgentSnapshot:
-        if self._fail_collect:
-            self._mark_degraded("scripted collect failure")
-            return AgentSnapshot(agent=self.name, notes=["collect failed"])
-        return AgentSnapshot(agent=self.name, notes=[f"t={timestamp_s}"])
-
-    def shutdown(self) -> None:
-        self.shutdown_called = True
-        super().shutdown()
+from .conftest import FakeWorld, RecordedTrafficMind
 
 
 @pytest.fixture
-def registry() -> AgentRegistry:
-    reg = AgentRegistry()
-    reg.register(StubAdapter(AgentName.TRAFFIC_MIND))
-    reg.register(StubAdapter(AgentName.GREEN_CORRIDOR))
-    reg.register(StubAdapter(AgentName.PARK_SENSE))
-    return reg
+def ctx():
+    w = FakeWorld()
+    c = SimulationCoordinator(sim_factory=lambda s: w)
+    c.start()
+    return AgentContext(c, OrchestratorConfig())
 
 
-def test_registry_holds_all_three_agents(registry):
-    assert registry.names() == [AgentName.GREEN_CORRIDOR, AgentName.PARK_SENSE,
-                                AgentName.TRAFFIC_MIND]
+class Broken(TrafficMindAdapter):
+    def _initialize(self, ctx):
+        raise RuntimeError("model files missing")
 
 
-def test_get_by_enum_and_by_string(registry):
-    assert registry.get(AgentName.TRAFFIC_MIND).name is AgentName.TRAFFIC_MIND
-    assert registry.get("park_sense").name is AgentName.PARK_SENSE
+def test_default_registry_registers_the_three_agents_by_mode():
+    assert set(build_default_registry(ControlMode.FULL).registered()) == {
+        AgentName.TRAFFIC_MIND, AgentName.GREEN_CORRIDOR, AgentName.PARK_SENSE}
+    assert build_default_registry(ControlMode.TRAFFIC_MIND_ONLY).registered() == [AgentName.TRAFFIC_MIND]
+    assert build_default_registry(ControlMode.FIXED_TIME).registered() == []
 
 
-def test_unknown_agent_raises(registry):
-    with pytest.raises(AgentNotFoundError):
-        registry.get("does_not_exist")
+def test_register_twice_needs_replace():
+    r = AgentRegistry()
+    r.register(TrafficMindAdapter(RecordedTrafficMind()))
+    with pytest.raises(ValueError):
+        r.register(TrafficMindAdapter(RecordedTrafficMind()))
+    r.register(TrafficMindAdapter(RecordedTrafficMind()), replace=True)
 
 
-def test_register_rejects_non_adapter():
-    with pytest.raises(AgentInitializationError):
-        AgentRegistry().register(object())  # type: ignore[arg-type]
+def test_initialisation_failure_is_contained_and_reported(ctx):
+    r = AgentRegistry()
+    r.register(Broken())
+    status = r.initialize_all(ctx)[AgentName.TRAFFIC_MIND]
+    assert not status.available and status.health == AgentHealth.UNAVAILABLE and "model files missing" in status.last_error
+    with pytest.raises(AgentUnavailableError):
+        r.get(AgentName.TRAFFIC_MIND)
+    assert r.get_optional(AgentName.TRAFFIC_MIND) is None and r.available() == []
 
 
-def test_initialize_all_returns_status_per_agent(registry):
-    statuses = registry.initialize_all(FakeCoordinator())
-    assert set(statuses) == {"traffic_mind", "green_corridor", "park_sense"}
-    assert all(s.health is AgentHealth.READY for s in statuses.values())
+def test_one_failing_agent_does_not_stop_the_others(ctx):
+    class Other(TrafficMindAdapter):
+        name = AgentName.PARK_SENSE
+        def _initialize(self, ctx): pass
+    r = AgentRegistry()
+    r.register(Broken()); r.register(Other(RecordedTrafficMind()))
+    r.initialize_all(ctx)
+    assert r.available() == [AgentName.PARK_SENSE]
 
 
-def test_one_failed_initialisation_does_not_block_the_others():
-    reg = AgentRegistry()
-    reg.register(StubAdapter(AgentName.TRAFFIC_MIND, fail_init=True))
-    reg.register(StubAdapter(AgentName.GREEN_CORRIDOR))
-    reg.register(StubAdapter(AgentName.PARK_SENSE))
-
-    statuses = reg.initialize_all(FakeCoordinator())
-
-    assert statuses["traffic_mind"].health is AgentHealth.FAILED
-    assert statuses["traffic_mind"].available is False
-    assert statuses["green_corridor"].health is AgentHealth.READY
-    assert statuses["park_sense"].health is AgentHealth.READY
-    assert reg.available() == [AgentName.GREEN_CORRIDOR, AgentName.PARK_SENSE]
+def test_unknown_agent_raises(ctx):
+    with pytest.raises(AgentUnavailableError):
+        AgentRegistry().get(AgentName.GREEN_CORRIDOR)
 
 
-def test_failed_agent_is_skipped_when_collecting():
-    reg = AgentRegistry()
-    reg.register(StubAdapter(AgentName.TRAFFIC_MIND, fail_init=True))
-    reg.register(StubAdapter(AgentName.GREEN_CORRIDOR))
-    reg.initialize_all(FakeCoordinator())
-
-    snapshots = reg.collect_all(FakeCoordinator(), timestamp_s=12.0)
-
-    assert [s.agent for s in snapshots] == [AgentName.GREEN_CORRIDOR]
-
-
-def test_collect_failure_degrades_rather_than_raises(registry):
-    registry.initialize_all(FakeCoordinator())
-    failing = registry.get(AgentName.PARK_SENSE)
-    failing._fail_collect = True  # type: ignore[attr-defined]
-
-    snapshots = registry.collect_all(FakeCoordinator(), timestamp_s=3.0)
-
-    assert len(snapshots) == 3
-    park = next(s for s in snapshots if s.agent is AgentName.PARK_SENSE)
-    assert park.notes == ["collect failed"]
-    assert registry.get(AgentName.PARK_SENSE).status().health is AgentHealth.DEGRADED
+def test_agent_adapter_can_be_initialised_and_polled_on_its_own(ctx):
+    tm = RecordedTrafficMind()
+    a = TrafficMindAdapter(tm)
+    st = a.initialize(ctx)
+    assert st.available and tm.attached is ctx.coordinator.sim
+    out = a.poll(5.0)
+    assert out.traffic is not None and out.recommendations and not out.errors
+    assert a.status.calls_ok == 1
+    a.shutdown()
+    assert a.status.health == AgentHealth.STOPPED and tm.reset_count == 2
 
 
-def test_shutdown_all_marks_every_agent_stopped(registry):
-    registry.initialize_all(FakeCoordinator())
-    registry.shutdown_all()
-    for name in registry.names():
-        assert registry.get(name).status().health is AgentHealth.STOPPED
-        assert registry.get(name).shutdown_called is True
+def test_failing_agent_call_degrades_but_never_raises(ctx):
+    tm = RecordedTrafficMind()
+    a = TrafficMindAdapter(tm)
+    a.initialize(ctx)
+    tm.get_traffic_status = lambda snapshot=None: {"status": "error", "code": "SIMULATION_CONNECTION", "message": "lost"}
+    out = a.poll(5.0)
+    assert isinstance(out, AgentOutput) and out.errors
+    assert a.status.health == AgentHealth.DEGRADED and a.status.calls_failed == 1
+    assert a.status.availability_pct == 0.0
 
 
-def test_as_dict_normalises_all_agent_shapes():
-    class WithModelDump:
-        def model_dump(self, mode=None):
-            return {"shape": "pydantic"}
+def test_missing_forecast_is_tolerated(ctx):
+    a = TrafficMindAdapter(RecordedTrafficMind(fail_prediction=True))
+    a.initialize(ctx)
+    out = a.poll(5.0)
+    assert out.traffic is not None and out.traffic.forecast_method is None and out.recommendations
+    assert any("predict_congestion" in e for e in out.errors)
 
-    class WithToDict:
-        def to_dict(self):
-            return {"shape": "dataclass"}
 
-    assert _as_dict({"shape": "dict"}) == {"shape": "dict"}
-    assert _as_dict(WithModelDump()) == {"shape": "pydantic"}
-    assert _as_dict(WithToDict()) == {"shape": "dataclass"}
-    assert _as_dict(None) == {}
-    assert _as_dict(object()) == {}
+def test_traffic_mind_is_sampled_on_its_cadence_only(ctx):
+    a = TrafficMindAdapter(RecordedTrafficMind())
+    a.initialize(ctx)
+    assert a.poll(1.0).traffic is not None
+    assert a.poll(3.0).traffic is None
+    assert a.poll(6.0).traffic is not None

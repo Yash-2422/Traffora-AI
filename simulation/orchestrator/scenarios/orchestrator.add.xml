@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<additional>
+  <vType id="ambulance" vClass="emergency" accel="3.5" decel="5.0" sigma="0.2" length="6.0" maxSpeed="20.84" speedFactor="1.0" guiShape="emergency" color="255,0,0" />
+  <vType id="parker" vClass="passenger" accel="2.6" decel="4.5" sigma="0.5" length="5.0" maxSpeed="13.89" color="0,120,255" />
+  <parkingArea id="PA_A" lane="C0C1_0" startPos="20.0" endPos="62.0" roadsideCapacity="6" friendlyPos="true" />
+  <parkingArea id="PA_B" lane="A1B1_0" startPos="20.0" endPos="104.0" roadsideCapacity="12" friendlyPos="true" />
+  <parkingArea id="PA_C" lane="C2B2_0" startPos="20.0" endPos="76.0" roadsideCapacity="8" friendlyPos="true" />
+  <parkingArea id="PA_D" lane="B2A2_0" startPos="20.0" endPos="125.0" roadsideCapacity="15" friendlyPos="true" />
+  <parkingArea id="PA_E" lane="A0B0_0" startPos="20.0" endPos="90.0" roadsideCapacity="10" friendlyPos="true" />
+  <poi id="hospital" type="hospital" color="255,0,0" layer="10" x="1000.00" y="500.00" width="40" height="40" />
+</additional>

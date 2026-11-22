@@ -1,0 +1,8 @@
+# Central Orchestrator: no new third-party dependencies.
+# Install the three agents' requirements (they already cover everything the orchestrator imports):
+#   pip install -r backend/agents/traffic_mind/requirements.txt
+#   pip install -r backend/agents/park_sense/requirements.txt
+#   pip install -r backend/agents/green_corridor/requirements-greencorridor.txt   (if present on your branch; needs networkx)
+pydantic>=2.0
+pytest>=7.0
+# Needed at runtime by the agents (listed in their requirements): traci, sumolib, networkx, pandas, numpy, scikit-learn, joblib

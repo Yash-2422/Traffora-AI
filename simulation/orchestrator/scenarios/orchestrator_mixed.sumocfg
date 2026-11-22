@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <input>
+    <net-file value="../../traffic_mind/sample_network/grid3x3.net.xml"/>
+    <route-files value="../../traffic_mind/scenarios/mixed.rou.xml,orchestrator.rou.xml"/>
+    <additional-files value="orchestrator.add.xml"/>
+  </input>
+  <time>
+    <begin value="0"/>
+    <end value="3600"/>
+    <step-length value="1"/>
+  </time>
+  <processing>
+    <time-to-teleport value="300"/>
+    <waiting-time-memory value="300"/>
+  </processing>
+</configuration>

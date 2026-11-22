@@ -1,217 +1,152 @@
-"""Run the Traffora-AI orchestrator against the unified SUMO scenario.
+"""Run the Central Orchestrator on the shared SUMO scenario.
 
-Examples (Windows PowerShell)
-------------------------------
-    python -m backend.orchestrator.scripts.run_orchestrator
-    python -m backend.orchestrator.scripts.run_orchestrator --end 600
-    python -m backend.orchestrator.scripts.run_orchestrator --gui
-    python -m backend.orchestrator.scripts.run_orchestrator --no-signal-control --json-out runs/fixed_time.json
+From the repository root::
 
-The script prints *measured* values only: everything comes from TraCI and from
-the agents' own outputs. Nothing is hardcoded.
+    python -m backend.orchestrator.scripts.run_orchestrator --until 2400            # demo, all three agents
+    python -m backend.orchestrator.scripts.run_orchestrator --mode trafficmind      # TrafficMind only
+    python -m backend.orchestrator.scripts.run_orchestrator --mode fixed            # no agent acts
+    python -m backend.orchestrator.scripts.run_orchestrator --compare --until 2400  # all three, same conditions
+
+Everything printed comes from the live run (agent outputs, validator verdicts, SUMO measurements).
 """
 
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import json
 import logging
 import sys
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
-# Make ``backend`` importable when the script is run directly.
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+from backend.orchestrator.config import RESULTS_DIR, OrchestratorConfig
+from backend.orchestrator.orchestrator import Orchestrator
+from backend.orchestrator.schemas import ControlMode, DecisionStatus
 
-from backend.orchestrator import (  # noqa: E402
-    OrchestratorConfig,
-    TrafforaOrchestrator,
-    configure_logging,
-)
-
-
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the Traffora-AI central orchestrator.")
-    parser.add_argument("--sumocfg", type=Path, default=None, help="Override the .sumocfg file.")
-    parser.add_argument("--end", type=int, default=None, help="Stop at this simulation time (s).")
-    parser.add_argument("--seed", type=int, default=None, help="SUMO random seed.")
-    parser.add_argument("--gui", action="store_true", help="Run sumo-gui instead of sumo.")
-    parser.add_argument("--step-length", type=float, default=None, help="SUMO step length (s).")
-    parser.add_argument("--scale", type=float, default=None, help="SUMO demand multiplier (1.0 = as written).")
-    parser.add_argument(
-        "--decision-interval", type=float, default=None, help="Seconds between agent sampling rounds."
-    )
-    parser.add_argument(
-        "--no-signal-control",
-        action="store_true",
-        help="Disable signal writes (fixed-time baseline; agents still observe).",
-    )
-    parser.add_argument(
-        "--no-parking", action="store_true", help="Disable the ParkSense adapter."
-    )
-    parser.add_argument(
-        "--no-emergency", action="store_true", help="Disable the GreenCorridor adapter."
-    )
-    parser.add_argument("--json-out", type=Path, default=None, help="Write the final report as JSON.")
-    parser.add_argument("--quiet", action="store_true", help="Only warnings and errors.")
-    return parser.parse_args(argv)
+MODES = {"full": ControlMode.FULL, "trafficmind": ControlMode.TRAFFIC_MIND_ONLY, "fixed": ControlMode.FIXED_TIME}
+METRIC_ROWS = [
+    ("avg_vehicle_waiting_time_s", "Avg vehicle waiting time (s)"),
+    ("avg_queue_length_m", "Avg queue length (m)"),
+    ("avg_travel_time_s", "Avg travel time, background (s)"),
+    ("emergency_travel_time_s", "Emergency vehicle travel time (s)"),
+    ("emergency_priority_response_time_s", "Emergency priority response (s)"),
+    ("parking_occupancy_pct", "Parking occupancy (%)"),
+    ("decisions_accepted", "Decisions accepted"),
+    ("decisions_rejected", "Decisions rejected"),
+    ("orchestrator_latency_ms_avg", "Orchestrator latency avg (ms)"),
+]
 
 
 def build_config(args: argparse.Namespace) -> OrchestratorConfig:
-    """Build a config from CLI flags (``OrchestratorConfig`` is frozen)."""
-    overrides: dict = {
-        "gui": bool(args.gui),
-        "enable_signal_control": not args.no_signal_control,
-        "enable_park_sense": not args.no_parking,
-        "enable_green_corridor": not args.no_emergency,
-    }
-    if args.sumocfg is not None:
-        overrides["sumocfg"] = args.sumocfg
-    if args.end is not None:
-        overrides["end_time"] = args.end
-    if args.seed is not None:
-        overrides["seed"] = args.seed
-    if args.step_length is not None:
-        overrides["step_length"] = args.step_length
-    if args.scale is not None:
-        overrides["demand_scale"] = args.scale
-    if args.decision_interval is not None:
-        overrides["decision_interval_s"] = args.decision_interval
-    return dataclasses.replace(OrchestratorConfig(), **overrides)
+    cfg = OrchestratorConfig.from_env()
+    cfg.simulation.scenario = args.scenario
+    cfg.simulation.seed = args.seed
+    cfg.simulation.end_time_s = args.until
+    cfg.simulation.gui = args.gui
+    return cfg
 
 
-def run(config: OrchestratorConfig) -> dict:
-    """Run the simulation to ``config.end_time`` and return the measured report."""
-    orchestrator = TrafforaOrchestrator(config)
-    orchestrator.initialize()
-    orchestrator.start()
+def run_once(cfg: OrchestratorConfig, mode: ControlMode, narrate: bool) -> Dict[str, Any]:
+    orch = Orchestrator(cfg, mode)
+    timeline: List[str] = []
     try:
-        while orchestrator.coordinator.is_running:
-            orchestrator.run_step()
-            now = orchestrator.state.simulation_time_s
-            if int(now) % 60 == 0:
-                metrics = orchestrator.state.metrics()
-                logging.getLogger("run_orchestrator").info(
-                    "t=%.0fs vehicles=%s waiting=%.1fs queue=%.2f parking=%.1f%% decisions=%d",
-                    now,
-                    metrics.vehicles_departed,
-                    metrics.average_waiting_time_s or 0.0,
-                    metrics.average_queue_length_m or 0.0,
-                    metrics.parking_occupancy_pct or 0.0,
-                    len(orchestrator.state.get_decisions()),
-                )
+        status = orch.initialize()
+        if narrate:
+            avail = {k: v["health"] for k, v in status["agents"].items()}
+            print(f"[t=0] mode={mode.value} agents={avail or 'none (fixed-time)'}")
+        while True:
+            res = orch.run_step()
+            for ev in res.events:
+                if ev.priority.rank <= 1 or ev.event_type.value.startswith(("PARKING_DEMAND", "TRAFFIC_CONG")):
+                    line = f"[t={res.sim_time_s:.0f}] event {ev.event_type.value} ({ev.source_agent.value}) {_brief(ev.payload)}"
+                    timeline.append(line)
+                    narrate and print(line)
+            d = res.decision
+            if d is not None and (d.conflicts or any(a.status in (DecisionStatus.APPLIED, DecisionStatus.REJECTED)
+                                                     for a in d.signal_actions) or d.parking_recommendations):
+                line = (f"[t={res.sim_time_s:.0f}] decision {d.governing_rule}: "
+                        + "; ".join(d.reasons[-3:]) + f" | actions={d.counts} conflicts={len(d.conflicts)}")
+                timeline.append(line)
+                narrate and print(line)
+            if res.errors and narrate and int(res.sim_time_s) % 60 == 0:
+                print(f"[t={res.sim_time_s:.0f}] agent issue: {res.errors[0]}")
+            if res.finished:
+                break
+        result = {"mode": mode.value, "metrics": orch.metrics.snapshot().model_dump(mode="json"),
+                  "agents": orch.get_system_status()["agents"], "end_reason": orch.coordinator.end_reason,
+                  "timeline": timeline}
     finally:
-        report = build_report(orchestrator, config)
-        orchestrator.shutdown()
-    return report
+        orch.shutdown()
+    return result
 
 
-def build_report(orchestrator: TrafforaOrchestrator, config: OrchestratorConfig) -> dict:
-    metrics = orchestrator.get_simulation_metrics()
-    decisions = orchestrator.get_decisions(limit=10_000)
-    applied = [d for d in decisions if d.applied and d.signal_actions]
-    rejected = [d for d in decisions if not d.applied and d.signal_actions]
-    return {
-        "config": {
-            "sumocfg": str(config.resolved_sumocfg()),
-            "seed": config.seed,
-            "end_time": config.end_time,
-            "signal_control": config.enable_signal_control,
-            "traffic_mind": config.enable_traffic_mind,
-            "green_corridor": config.enable_green_corridor,
-            "park_sense": config.enable_park_sense,
-        },
-        "metrics": metrics.model_dump(mode="json"),
-        "agents": [s.model_dump(mode="json") for s in orchestrator.get_agent_statuses()],
-        "decisions": {
-            "total": len(decisions),
-            "applied_signal_decisions": len(applied),
-            "rejected_signal_decisions": len(rejected),
-            "by_type": _count_by(decisions, "decision_type"),
-            "rejection_reasons": sorted({d.rejected_reason for d in rejected if d.rejected_reason}),
-        },
-        "events": orchestrator.events.stats(),
-        "latest_decision": (
-            orchestrator.get_latest_decision().model_dump(mode="json")
-            if orchestrator.get_latest_decision()
-            else None
-        ),
-        "parking": orchestrator.get_parking_analytics(),
-        "traffic": orchestrator.get_traffic_analytics(),
-    }
+def _brief(payload: Dict[str, Any]) -> str:
+    keys = ("vehicle_id", "tls_id", "entity_id", "zone_id", "level", "state", "eta_s", "occupancy_pct", "message")
+    return " ".join(f"{k}={payload[k]}" for k in keys if payload.get(k) is not None)
 
 
-def _count_by(decisions: list, field: str) -> dict:
-    counts: dict[str, int] = {}
-    for decision in decisions:
-        key = getattr(decision, field)
-        key = getattr(key, "value", key)
-        counts[str(key)] = counts.get(str(key), 0) + 1
-    return counts
+def print_metrics(result: Dict[str, Any]) -> None:
+    m = result["metrics"]
+    print(f"\nMetrics at t={m['sim_time_s']:.0f}s (mode {result['mode']}, ended: {result['end_reason']})")
+    for key, label in METRIC_ROWS:
+        print(f"  {label:<40}{m[key] if m[key] is not None else 'not measured'}")
+    print(f"  {'Agent availability (%)':<40}{m['agent_availability_pct']}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    configure_logging(logging.WARNING if args.quiet else logging.INFO)
-    config = build_config(args)
-
-    print("Traffora-AI orchestrator")
-    print(f"  scenario : {config.resolved_sumocfg()}")
-    print(f"  seed     : {config.seed}")
-    print(f"  end time : {config.end_time}s")
-    print(f"  control  : {'enabled' if config.enable_signal_control else 'disabled (baseline)'}")
-    print()
-
-    report = run(config)
-
-    metrics = report["metrics"]
-    print("\n=== Measured results ===")
-    print(f"  simulated time            : {metrics.get('simulation_time_s'):.0f}s")
-    print(f"  vehicles departed/arrived : {metrics.get('vehicles_departed')} / {metrics.get('vehicles_arrived')}")
-    print(f"  average waiting time      : {_fmt(metrics.get('average_waiting_time_s'))}s")
-    print(f"  average queue length      : {_fmt(metrics.get('average_queue_length_m'))} veh/edge")
-    print(f"  average travel time       : {_fmt(metrics.get('average_travel_time_s'))}s")
-    print(f"  emergency travel time     : {_fmt(metrics.get('emergency_vehicle_travel_time_s'))}s")
-    print(f"  emergency priority resp.  : {_fmt(metrics.get('emergency_priority_response_time_s'))}s")
-    print(f"  parking occupancy         : {_fmt(metrics.get('parking_occupancy_pct'))}%")
-    print(f"  accepted / rejected       : {metrics.get('accepted_decisions')} / {metrics.get('rejected_decisions')}")
-    print(f"  processing latency        : {_fmt(metrics.get('orchestrator_processing_latency_ms'))}ms")
-    print(f"  agent availability        : {_fmt(metrics.get('agent_availability_pct'))}%")
-
-    print("\n=== Agents ===")
-    for agent in report["agents"]:
-        print(f"  {agent['agent']:<14} {agent['health']:<10} {agent['message']}")
-
-    print("\n=== Decisions ===")
-    print(f"  total                     : {report['decisions']['total']}")
-    print(f"  applied signal decisions  : {report['decisions']['applied_signal_decisions']}")
-    print(f"  rejected signal decisions : {report['decisions']['rejected_signal_decisions']}")
-    for key, value in sorted(report["decisions"]["by_type"].items()):
-        print(f"    {key:<24}: {value}")
-    for reason in report["decisions"]["rejection_reasons"]:
-        print(f"    rejected: {reason}")
-
-    print("\n=== Events ===")
-    for key, value in sorted(report["events"].items()):
-        print(f"  {key:<24}: {value}")
-
-    if args.json_out is not None:
-        args.json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.json_out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        print(f"\nReport written to {args.json_out}")
-
-    return 0
+def print_comparison(results: Dict[str, Dict[str, Any]]) -> None:
+    """Side-by-side table. The change column is computed from the measured numbers, never assumed."""
+    names = list(results)
+    print(f"\n{'metric':<40}" + "".join(f"{n:>16}" for n in names) + f"{'full vs fixed':>16}")
+    for key, label in METRIC_ROWS:
+        vals = [results[n]["metrics"][key] for n in names]
+        cells = "".join(f"{'-' if v is None else round(v, 2):>16}" for v in vals)
+        change = "-"
+        if "fixed_time" in results and "full" in results:
+            a, b = results["fixed_time"]["metrics"][key], results["full"]["metrics"][key]
+            if a not in (None, 0) and b is not None and key.startswith(("avg_", "emergency_")):
+                change = f"{100.0 * (b - a) / a:+.1f}%"
+        print(f"{label:<40}{cells}{change:>16}")
+    print("\nSingle run per mode with one seed: treat differences as indicative, not as a general improvement figure.")
 
 
-def _fmt(value: object) -> str:
-    if value is None:
-        return "n/a"
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--mode", choices=list(MODES), default="full")
+    ap.add_argument("--compare", action="store_true", help="run fixed, trafficmind and full on identical conditions")
+    ap.add_argument("--scenario", default="surge", help="orchestrator_<scenario>.sumocfg (surge or mixed)")
+    ap.add_argument("--until", type=int, default=2400, help="simulation end time in seconds")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--gui", action="store_true")
+    ap.add_argument("--json-out", type=Path, default=None)
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    cfg = build_config(args)
     try:
-        return f"{float(value):.2f}"
-    except (TypeError, ValueError):
-        return str(value)
+        if args.compare:
+            results = {}
+            for name in ("fixed", "trafficmind", "full"):
+                print(f"--- running {name} ---")
+                r = run_once(build_config(args), MODES[name], narrate=False)
+                results[r["mode"]] = r
+            print_comparison(results)
+            payload: Dict[str, Any] = {"settings": {"scenario": args.scenario, "seed": args.seed, "until_s": args.until},
+                                       "results": results}
+        else:
+            result = run_once(cfg, MODES[args.mode], narrate=True)
+            print_metrics(result)
+            payload = result
+    except Exception as exc:  # clear message for the common set-up problems
+        print(f"\nERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print("Checks: SUMO installed and SUMO_HOME set; 'pip install traci sumolib'; scenario built with "
+              "'python simulation/orchestrator/build_scenario.py'.", file=sys.stderr)
+        return 1
+    out = args.json_out or (RESULTS_DIR / ("comparison.json" if args.compare else f"run_{args.mode}.json"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    print(f"\nResults written to {out}")
+    return 0
 
 
 if __name__ == "__main__":
