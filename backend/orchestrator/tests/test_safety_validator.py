@@ -207,3 +207,20 @@ def test_validator_fails_closed_when_the_provider_crashes(prov):
 
 def test_there_is_no_action_kind_that_writes_a_phase_state():
     assert {k.value for k in ActionKind} == {"EXTEND_GREEN", "TRUNCATE_GREEN", "END_GREEN_EARLY", "RESTORE_PHASE", "APPLY_GREEN_PLAN"}
+
+
+def test_restore_that_only_shortens_an_overlong_held_green_is_accepted(prov):
+    """Real-SUMO finding: a held green had already run 50 s; restoring to <= the time left only shortens it."""
+    w, c = prov
+    at(w, c, 10, 0, 20, 50)
+    a = act(ActionKind.RESTORE_PHASE, dur=15.0, purpose=ActionPurpose.EMERGENCY_PRIORITY, vehicle_id="amb_1")
+    r = SafetyValidator(c).validate(a, _city(active_priority_tls=["A1"]))
+    assert r.outcome == ValidationOutcome.ACCEPT and "MAX_GREEN" not in rules(r)
+
+
+def test_restore_that_would_lengthen_past_the_cap_is_still_rejected(prov):
+    w, c = prov
+    at(w, c, 10, 0, 5, 50)
+    a = act(ActionKind.RESTORE_PHASE, dur=30.0, purpose=ActionPurpose.EMERGENCY_PRIORITY, vehicle_id="amb_1")
+    r = SafetyValidator(c).validate(a, _city(active_priority_tls=["A1"]))
+    assert r.outcome == ValidationOutcome.REJECT and "MAX_GREEN" in rules(r)

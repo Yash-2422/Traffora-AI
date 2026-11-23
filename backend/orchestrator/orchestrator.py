@@ -85,10 +85,13 @@ class Orchestrator:
         self._stop = threading.Event()
         self._step_events: List[OrchestratorEvent] = []
         self._step_recs: List[Any] = []
+        self._reject_backoff: Dict[Any, float] = {}
         self.agent_outputs: Dict[str, Dict[str, Any]] = {}   # latest raw agent outputs (analytics endpoints)
         self.events.register_handler(EventType.SIGNAL_PRIORITY_REQUEST, self._on_priority_request)
 
     # ------------------------------------------------------------------ lifecycle
+    _REJECT_BACKOFF_S = 5.0
+
     def initialize(self) -> Dict[str, Any]:
         """Start the shared simulation, initialise the agents (failures are contained)."""
         self.coordinator.start()
@@ -218,6 +221,13 @@ class Orchestrator:
         for action in decision.signal_actions:
             if action.status != DecisionStatus.PROPOSED:
                 continue                                  # superseded / deferred by the engine
+            key = (action.tls_id, action.kind.value)
+            if now < self._reject_backoff.get(key, -1.0):
+                # the identical proposal was just rejected for exceeding the green limit: do not re-validate or
+                # re-count it every step (GreenCorridor re-proposes each second); the validator stays authoritative.
+                action.status = DecisionStatus.DEFERRED
+                action.reason = f"{action.reason} | not retried: same action was just rejected by the safety validator".strip(" |")
+                continue
             summary = self.validator.validate(action, city)
             action.validation = summary
             if summary.outcome == ValidationOutcome.ACCEPT:
@@ -227,6 +237,8 @@ class Orchestrator:
                 action.status = DecisionStatus.DEFERRED
             else:
                 action.status = DecisionStatus.REJECTED
+                if str(summary.message).startswith("MAX_GREEN"):
+                    self._reject_backoff[key] = now + self._REJECT_BACKOFF_S
                 logger.warning("Rejected %s on %s: %s", action.kind.value, action.tls_id, summary.message)
         self.state.record_decision(decision)
         self.metrics.record_decision(decision)

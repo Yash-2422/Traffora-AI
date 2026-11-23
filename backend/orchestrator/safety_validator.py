@@ -203,7 +203,8 @@ class SafetyValidator:
         elif a.kind == ActionKind.RESTORE_PHASE:
             chk.ok("RESTORE_NOT_ABOVE_PROGRAM", new <= programmed_s + 1e-9,
                    f"restore to {new:g}s exceeds the programmed {programmed_s:g}s")
-            chk.ok("MAX_GREEN", served <= max_green + 1e-9,
+            # a restore that does not lengthen the running green only shortens a held phase: always safe w.r.t. the cap
+            chk.ok("MAX_GREEN", new <= live.remaining_s + 1e-9 or served <= max_green + 1e-9,
                    f"restoring would let the green run {served:g}s, above the {max_green:g}s maximum")
 
     def _check_plan(self, a: SignalAction, program: SignalProgramInfo, live: SignalLiveState, chk: _Check) -> None:
