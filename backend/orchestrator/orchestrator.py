@@ -28,7 +28,7 @@ from .exceptions import (
     SimulationEndedError,
     SimulationNotRunningError,
 )
-from .metrics import MetricsCollector
+from .metrics import GreenAudit, MetricsCollector
 from .safety_validator import SafetyValidator
 from .schemas import (
     AgentName,
@@ -86,6 +86,7 @@ class Orchestrator:
         self._step_events: List[OrchestratorEvent] = []
         self._step_recs: List[Any] = []
         self._reject_backoff: Dict[Any, float] = {}
+        self.green_audit = GreenAudit()
         self.agent_outputs: Dict[str, Dict[str, Any]] = {}   # latest raw agent outputs (analytics endpoints)
         self.events.register_handler(EventType.SIGNAL_PRIORITY_REQUEST, self._on_priority_request)
 
@@ -154,6 +155,7 @@ class Orchestrator:
             self._absorb(adapter.name, out, errors)
             self.state.update_agent_status(adapter.status)
         self._sample_metrics(now)
+        self._audit_greens(now)
 
         # 2. events, 3. decide, 4. validate, 5. apply
         processed = self.process_events()
@@ -185,6 +187,16 @@ class Orchestrator:
         self._step_recs.extend(out.recommendations)
         if out.raw:
             self.agent_outputs[name.value] = out.raw
+
+    def _audit_greens(self, now: float) -> None:
+        try:
+            locked = set(self.state.city_state().locked_junctions)
+            for tls in self.coordinator.connection.trafficlight.getIDList():
+                live = self.coordinator.live_state(tls)
+                kind = self.coordinator.program_info(tls).phases[live.phase_index].kind
+                self.green_audit.observe(now, tls, live.phase_index, live.elapsed_s or 0.0, kind, tls in locked)
+        except Exception:                                   # an audit must never disturb the run
+            logger.debug("green audit skipped at t=%s", now, exc_info=True)
 
     def _record_arrivals(self, obs: Any) -> None:
         for vid in obs.arrived:

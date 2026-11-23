@@ -274,3 +274,18 @@ def test_real_sumo_full_system_ambulance_gets_priority_through_validated_decisio
         assert m.emergency_travel_time_s is not None and m.avg_vehicle_waiting_time_s is not None
     finally:
         o.shutdown()
+
+
+def test_green_audit_measures_completed_greens_and_flags_overruns():
+    from backend.orchestrator.metrics import GreenAudit
+    a = GreenAudit()
+    for t, el in enumerate([0, 1, 2, 3, 4]):
+        a.observe(float(t), "A1", 0, float(el), "green", False)
+    a.observe(5.0, "A1", 1, 0.0, "yellow", False)          # green ended after ~5 s
+    for t, el in enumerate(range(0, 70)):
+        a.observe(10.0 + t, "B1", 0, float(el), "green", t > 10)
+    a.observe(90.0, "B1", 1, 0.0, "yellow", False)
+    s = a.summary(45.0, 60.0)
+    assert s["greens_measured"] == 2
+    assert [r["tls_id"] for r in s["over_emergency_cap"]] == ["B1"]
+    assert s["max_green_normal_s"] == 5.0

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import statistics
 import threading
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .schemas import AgentStatus, ControlMode, DecisionStatus, OrchestratorDecision, SystemMetrics
 
@@ -91,3 +91,31 @@ class MetricsCollector:
                 orchestrator_latency_ms_avg=mean(self._latency_ms),
                 orchestrator_latency_ms_max=round(max(self._latency_ms), 3) if self._latency_ms else None,
                 agent_availability_pct=dict(self._agents), steps=self._steps)
+
+
+class GreenAudit:
+    """Measures the green durations SUMO actually ran (independent of what any agent proposed)."""
+
+    def __init__(self) -> None:
+        self._last: Dict[str, tuple] = {}          # tls -> (phase_index, last elapsed_s, was_emergency, kind)
+        self.completed: List[Dict[str, Any]] = []
+
+    def observe(self, now: float, tls_id: str, phase_index: int, elapsed_s: float, kind: str, emergency: bool) -> None:
+        prev = self._last.get(tls_id)
+        if prev is not None and (phase_index != prev[0] or elapsed_s + 1e-6 < prev[1]):
+            if prev[3] == "green":
+                self.completed.append({"tls_id": tls_id, "phase": prev[0], "green_s": round(prev[1] + 1.0, 1),
+                                       "ended_at_s": now, "emergency": prev[2]})
+        was_emerg = emergency or (prev is not None and prev[0] == phase_index and prev[2])
+        self._last[tls_id] = (phase_index, elapsed_s, bool(was_emerg), kind)
+
+    def summary(self, normal_cap_s: float, emergency_cap_s: float) -> Dict[str, Any]:
+        def worst(rows):
+            return max((r["green_s"] for r in rows), default=None)
+        normal = [r for r in self.completed if not r["emergency"]]
+        emerg = [r for r in self.completed if r["emergency"]]
+        return {"greens_measured": len(self.completed),
+                "max_green_normal_s": worst(normal), "max_green_emergency_s": worst(emerg),
+                "over_normal_cap": [r for r in normal if r["green_s"] > normal_cap_s + 1.5],
+                "over_emergency_cap": [r for r in emerg if r["green_s"] > emergency_cap_s + 1.5],
+                "note": "durations read from SUMO's own phase timer, +1 s step resolution"}

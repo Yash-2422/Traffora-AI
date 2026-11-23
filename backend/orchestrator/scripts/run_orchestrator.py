@@ -74,6 +74,8 @@ def run_once(cfg: OrchestratorConfig, mode: ControlMode, narrate: bool) -> Dict[
                 break
         result = {"mode": mode.value, "metrics": orch.metrics.snapshot().model_dump(mode="json"),
                   "agents": orch.get_system_status()["agents"], "end_reason": orch.coordinator.end_reason,
+                  "green_audit": orch.green_audit.summary(orch.config.safety.max_green_s,
+                                                          orch.config.safety.emergency_max_green_s),
                   "timeline": timeline}
     finally:
         orch.shutdown()
@@ -91,6 +93,13 @@ def print_metrics(result: Dict[str, Any]) -> None:
     for key, label in METRIC_ROWS:
         print(f"  {label:<40}{m[key] if m[key] is not None else 'not measured'}")
     print(f"  {'Agent availability (%)':<40}{m['agent_availability_pct']}")
+    ga = result.get("green_audit")
+    if ga:
+        print(f"  Green audit (measured from SUMO): {ga['greens_measured']} greens, max normal "
+              f"{ga['max_green_normal_s']} s, max under emergency {ga['max_green_emergency_s']} s, "
+              f"over normal cap: {len(ga['over_normal_cap'])}, over emergency cap: {len(ga['over_emergency_cap'])}")
+        for r in ga["over_emergency_cap"] + ga["over_normal_cap"]:
+            print(f"    OVER CAP: {r}")
 
 
 def print_comparison(results: Dict[str, Dict[str, Any]]) -> None:
