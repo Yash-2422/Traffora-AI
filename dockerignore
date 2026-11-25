@@ -1,0 +1,7 @@
+.git
+.venv
+frontend
+**/__pycache__
+**/.pytest_cache
+simulation/orchestrator/results
+datasets/traffic_mind/output

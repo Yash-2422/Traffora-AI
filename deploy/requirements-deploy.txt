@@ -1,0 +1,14 @@
+# Everything the orchestrator + the three agents import, pinned where it matters.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.0
+pandas>=2.0
+numpy>=1.24
+# TrafficMind's saved models were pickled with scikit-learn 1.9.1; other versions only warn, but pin to be exact.
+scikit-learn==1.9.1
+joblib>=1.2
+networkx>=3.0
+# SUMO itself (binaries) + Python bindings, installed from PyPI so no apt/installer is needed.
+eclipse-sumo
+traci>=1.20
+sumolib>=1.20

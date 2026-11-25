@@ -1,0 +1,7 @@
+# Local production-like run:  docker compose up --build   then open http://localhost:8000/docs
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      TRAFFORA_CORS_ORIGINS: "http://localhost:5173,http://localhost:8080"
