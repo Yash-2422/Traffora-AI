@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 datasets/traffic_mind/output/
 simulation/orchestrator/results/
+__pycache__/
+*.py[cod]
+.pytest_cache/
