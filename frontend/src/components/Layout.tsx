@@ -40,7 +40,7 @@ export function Layout() {
   const meta = TITLES[location.pathname] ?? { title: "Traffora-AI", subtitle: "" };
 
   return (
-    <div className="flex min-h-screen bg-ink-950">
+    <div className="flex min-h-screen bg-slate-50">
       <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -50,7 +50,7 @@ export function Layout() {
           <Outlet />
         </main>
 
-        <footer className="border-t border-white/5 px-4 py-3 text-[11px] text-slate-600 sm:px-6">
+        <footer className="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-400 sm:px-6">
           Traffora-AI · multi-agent urban mobility · emergency preemption P1, traffic optimisation
           P2, parking advice P3 · every signal action passes an independent safety validator
         </footer>

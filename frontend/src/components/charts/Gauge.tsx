@@ -25,18 +25,18 @@ export function Gauge({
   const offset = circumference - (clamped / 100) * circumference;
 
   const tone = !measured
-    ? "#334155"
+    ? "#E2E8F0"
     : invert
       ? clamped >= 90
-        ? "#f43f5e"
+        ? "#DC2626"
         : clamped >= 70
-          ? "#f59e0b"
-          : "#10b981"
+          ? "#D97706"
+          : "#16A34A"
       : clamped >= 66
-        ? "#10b981"
+        ? "#16A34A"
         : clamped >= 33
-          ? "#f59e0b"
-          : "#f43f5e";
+          ? "#D97706"
+          : "#DC2626";
 
   return (
     <div className="flex flex-col items-center gap-1">
@@ -44,7 +44,7 @@ export function Gauge({
         <path
           d={`M 10 ${size / 2} A ${radius} ${radius} 0 0 1 ${size - 10} ${size / 2}`}
           fill="none"
-          stroke="rgba(255,255,255,0.07)"
+          stroke="#E2E8F0"
           strokeWidth={9}
           strokeLinecap="round"
         />
@@ -63,13 +63,13 @@ export function Gauge({
           x={size / 2}
           y={size / 2 - 4}
           textAnchor="middle"
-          className="fill-white font-mono"
+          className="fill-slate-700 font-mono"
           style={{ fontSize: 20, fontWeight: 600 }}
         >
           {measured ? `${clamped.toFixed(1)}${unit}` : EMPTY}
         </text>
       </svg>
-      <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-slate-400">{label}</span>
+      <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-slate-500">{label}</span>
     </div>
   );
 }

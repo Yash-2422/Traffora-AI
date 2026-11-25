@@ -8,7 +8,8 @@
 
 export type EventPriority = 1 | 2 | 3;
 
-export type EventType =
+export type EventType = string;
+export type KnownEventType =
   | "CONGESTION_DETECTED"
   | "CONGESTION_PREDICTED"
   | "EMERGENCY_DETECTED"
@@ -17,7 +18,7 @@ export type EventType =
   | "PARKING_OCCUPANCY_CHANGED"
   | "PARKING_DEMAND_ALERT";
 
-export type EventStatus = "PENDING" | "PROCESSING" | "PROCESSED" | "REJECTED" | "FAILED";
+export type EventStatus = "PENDING" | "PROCESSING" | "PROCESSED" | "REJECTED" | "FAILED" | "DUPLICATE";
 
 export type AgentName = "traffic_mind" | "green_corridor" | "park_sense";
 
@@ -45,13 +46,32 @@ export type CongestionLevel = "LOW" | "MEDIUM" | "HIGH" | string;
 export interface TrafficState {
   timestamp_s: number;
   vehicle_count: number;
-  average_speed_mps: number;
+  average_speed_mps: number | null;
   average_waiting_time_s: number;
   average_queue_length_m: number;
   congestion_level: CongestionLevel;
   congested_junctions: string[];
   junction_levels: Record<string, CongestionLevel>;
   source: string;
+  mean_speed_ratio?: number;
+  halting_vehicles?: number;
+  forecast_method?: string | null;
+  forecast_horizon_s?: number | null;
+  junctions?: JunctionTraffic[];
+}
+
+export interface JunctionTraffic {
+  junction_id: string;
+  level: string;
+  score: number;
+  predicted_level?: string | null;
+  queue_length_m: number;
+  queue_vehicles: number;
+  mean_waiting_time_s: number;
+  vehicle_count: number;
+  current_phase?: number | null;
+  phase_remaining_s?: number | null;
+  requires_attention: boolean;
 }
 
 /* ---------------------------------------------------------------- emergency */
@@ -65,6 +85,16 @@ export interface EmergencyVehicle {
   route: string[];
   status: string;
   priority: EventPriority;
+  road_id?: string | null;
+  destination_edge?: string | null;
+  speed_mps?: number | null;
+  current_tls?: string | null;
+  upcoming_tls?: string[];
+  upcoming_eta_s?: Record<string, number>;
+  upcoming_distance_m?: Record<string, number>;
+  active_priority_tls?: string[];
+  journey_time_s?: number | null;
+  estimated_remaining_s?: number | null;
 }
 
 /* ------------------------------------------------------------------ parking */
@@ -76,6 +106,9 @@ export interface ParkingZone {
   available: number;
   occupancy_pct: number;
   status: string;
+  predicted_occupancy_pct?: number | null;
+  demand_level?: string | null;
+  edge_id?: string | null;
 }
 
 export interface ParkingState {
@@ -85,6 +118,8 @@ export interface ParkingState {
   total_occupied: number;
   total_available: number;
   overall_occupancy_pct: number;
+  city_demand_level?: string | null;
+  recommendations?: ParkingRecommendation[];
 }
 
 /* ------------------------------------------------------------------- agents */
@@ -103,12 +138,21 @@ export interface SignalAction {
   action_id: string;
   tls_id: string;
   action_type: ActionType;
-  duration_s: number;
+  duration_s: number | null;
   phase_index?: number | null;
   reason: string;
   source_agent: AgentName;
   created_at_s: number;
   emergency_vehicle_id?: string | null;
+  kind?: string;
+  purpose?: string;
+  status?: string;
+  urgency?: string | null;
+  eta_s?: number | null;
+  applied_at_s?: number | null;
+  apply_error?: string | null;
+  green_plan?: Record<string, number>;
+  validation?: { outcome: "ACCEPT" | "REJECT" | "DEFER"; rules_checked: string[]; violations: string[]; message: string } | null;
 }
 
 export interface ParkingRecommendation {
@@ -116,8 +160,15 @@ export interface ParkingRecommendation {
   name: string;
   score: number;
   available: number;
-  occupancy_pct: number;
+  occupancy_pct: number | null;
   reason: string;
+  rank?: number;
+  distance_m?: number;
+  eta_seconds?: number;
+  demand_level?: string;
+  is_alternative?: boolean;
+  alternative_to?: string | null;
+  status?: string;
 }
 
 export interface ValidationResult {
@@ -155,6 +206,7 @@ export interface OrchestratorEvent {
   processed_at?: string | null;
   error?: string | null;
   dedupe_key?: string | null;
+  priority_name?: string;
 }
 
 /* -------------------------------------------------------------- city state */
@@ -165,6 +217,19 @@ export interface CityState {
   parking?: ParkingState | null;
   agents: AgentStatus[];
   latest_decision?: OrchestratorDecision | null;
+  simulation_running?: boolean;
+  locked_junctions?: string[];
+  signals?: Record<string, SignalSnapshot>;
+}
+
+export interface SignalSnapshot {
+  phase_index: number;
+  phase_kind: "green" | "yellow" | "all_red";
+  remaining_s: number;
+  state: string;
+  sim_time_s: number;
+  emergency_locked: boolean;
+  program: { index: number; kind: string; duration_s: number }[];
 }
 
 /* ----------------------------------------------------------------- metrics */
@@ -185,6 +250,30 @@ export interface SystemMetrics {
   orchestrator_processing_latency_ms?: number | null;
   agent_availability_pct?: number | null;
   notes: string[];
+  mode?: string;
+  deferred_decisions?: number;
+  superseded_decisions?: number;
+  agent_availability?: Record<string, number>;
+  safety?: SafetyCounts;
+  green_audit?: GreenAudit | null;
+}
+
+export interface SafetyCounts {
+  validated_actions: number;
+  rejected_actions: number;
+  applied_actions: number;
+  applied_without_valid_validation: number;
+  decisions_counted: number;
+  note?: string;
+}
+
+export interface GreenAudit {
+  greens_measured: number;
+  max_green_normal_s: number | null;
+  max_green_emergency_s: number | null;
+  over_normal_cap: unknown[];
+  over_emergency_cap: unknown[];
+  note?: string;
 }
 
 export interface SystemStatus {
@@ -194,7 +283,12 @@ export interface SystemStatus {
   agents: AgentStatus[];
   pending_events: number;
   decisions: number;
-  metrics: SystemMetrics;
+  metrics: SystemMetrics | null;
+  initialized?: boolean;
+  error?: string | null;
+  mode?: string;
+  end_reason?: string | null;
+  priorities?: { priority: number; name: string; label: string; agent: string }[];
 }
 
 /* --------------------------------------------------------------- analytics */
@@ -272,5 +366,7 @@ export interface NetworkData {
   tlsJunctions: string[];
   edges: Record<string, [number, number][]>;
   parkingZones: NetworkZone[];
+  edgeEnds?: Record<string, [string, string]>;
+  tlsLinks?: Record<string, { index: number; from_edge: string; to_edge: string; approach: "N" | "E" | "S" | "W" }[]>;
   destinations: { id: string; name: string; x: number; y: number }[];
 }

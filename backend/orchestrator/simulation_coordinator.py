@@ -227,6 +227,31 @@ class SimulationCoordinator:
             self._programs[tls_id] = info
             return info
 
+    def signal_links(self, tls_id: str) -> Optional[List[Dict[str, Any]]]:
+        """Which approach each signal index controls (from SUMO's controlled links); None if SUMO cannot say."""
+        cache = self.__dict__.setdefault("_links_cache", {})
+        if tls_id in cache:
+            return cache[tls_id]
+        out: Optional[List[Dict[str, Any]]]
+        try:
+            raw = self.connection.trafficlight.getControlledLinks(tls_id)
+            out = []
+            for idx, group in enumerate(raw):
+                if not group:
+                    continue
+                in_lane, out_lane = group[0][0], group[0][1]
+                out.append({"index": idx, "in_edge": in_lane.rsplit("_", 1)[0], "out_edge": out_lane.rsplit("_", 1)[0]})
+        except Exception:
+            out = None
+        cache[tls_id] = out
+        return out
+
+    def signal_state_string(self, tls_id: str) -> Optional[str]:
+        try:
+            return str(self.connection.trafficlight.getRedYellowGreenState(tls_id))
+        except Exception:
+            return None
+
     def live_state(self, tls_id: str) -> SignalLiveState:
         conn = self.connection
         try:

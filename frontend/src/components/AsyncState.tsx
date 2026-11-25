@@ -4,7 +4,7 @@ import type { ApiError } from "../lib/api";
 
 export function LoadingBlock({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400">
+    <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
       <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
       {label}
     </div>
@@ -24,8 +24,8 @@ export function EmptyBlock({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-      <Icon className="h-6 w-6 text-slate-600" aria-hidden />
-      <p className="text-sm font-medium text-slate-300">{title}</p>
+      <Icon className="h-6 w-6 text-slate-400" aria-hidden />
+      <p className="text-sm font-medium text-slate-700">{title}</p>
       {description && <p className="max-w-md text-xs leading-relaxed text-slate-500">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
@@ -49,10 +49,10 @@ export function ErrorBlock({
       }`}
     >
       <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden />
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
         <div className="min-w-0">
-          <p className="text-sm font-medium text-rose-200">{error.message}</p>
-          <p className="mt-0.5 text-[11px] text-rose-300/70">
+          <p className="text-sm font-medium text-red-700">{error.message}</p>
+          <p className="mt-0.5 text-[11px] text-red-700/70">
             {error.code ? `code: ${error.code}` : "request failed"}
             {error.status ? ` · HTTP ${error.status}` : ""}
           </p>

@@ -91,9 +91,9 @@ export function TrafficMind() {
                 data={history}
                 height={260}
                 series={[
-                  { key: "waiting", label: "Avg waiting", color: "#22d3ee", unit: " s" },
-                  { key: "queue", label: "Avg queue", color: "#f59e0b", unit: " m" },
-                  { key: "vehicles", label: "Vehicles", color: "#a78bfa", unit: "" },
+                  { key: "waiting", label: "Avg waiting", color: "#2563EB", unit: " s" },
+                  { key: "queue", label: "Avg queue", color: "#D97706", unit: " m" },
+                  { key: "vehicles", label: "Vehicles", color: "#7C3AED", unit: "" },
                 ]}
               />
               <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
@@ -115,7 +115,7 @@ export function TrafficMind() {
                       <li key={level} className="flex items-center justify-between gap-2">
                         <StatusPill tone={levelTone(level)}>{titleCase(level)}</StatusPill>
                         <div className="flex flex-1 items-center gap-2">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-50">
                             <div
                               className={`h-full rounded-full ${
                                 level === "HIGH"
@@ -131,7 +131,7 @@ export function TrafficMind() {
                               }}
                             />
                           </div>
-                          <span className="w-6 text-right font-mono text-xs text-slate-300">
+                          <span className="w-6 text-right font-mono text-xs text-slate-700">
                             {levelCounts[level] ?? 0}
                           </span>
                         </div>
@@ -208,7 +208,7 @@ export function TrafficMind() {
                   {trafficDecisions.slice(0, 30).map((decision) => (
                     <div
                       key={decision.decision_id}
-                      className="rounded-lg border border-white/5 bg-white/[0.02] p-2.5"
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-2.5"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusPill tone={decision.applied ? "good" : "neutral"}>
@@ -223,7 +223,7 @@ export function TrafficMind() {
                           </StatusPill>
                         )}
                       </div>
-                      <p className="mt-1 text-xs leading-snug text-slate-300">
+                      <p className="mt-1 text-xs leading-snug text-slate-700">
                         {decision.explanation || "No explanation recorded."}
                       </p>
                       {decision.signal_actions.length > 0 && (
@@ -231,16 +231,16 @@ export function TrafficMind() {
                           {decision.signal_actions.map((action) => (
                             <li
                               key={action.action_id}
-                              className="font-mono text-[10px] text-slate-400"
+                              className="font-mono text-[10px] text-slate-500"
                             >
-                              {action.tls_id} · {action.action_type} · {action.duration_s.toFixed(0)}s
+                              {action.tls_id} · {action.action_type} · {action.duration_s != null ? `${action.duration_s.toFixed(0)}s` : (action.green_plan && Object.keys(action.green_plan).length ? "green plan" : "—")}
                               {action.phase_index != null ? ` · phase ${action.phase_index}` : ""}
                             </li>
                           ))}
                         </ul>
                       )}
                       {decision.rejected_reason && (
-                        <p className="mt-1 text-[10px] text-rose-300">
+                        <p className="mt-1 text-[10px] text-red-700">
                           {decision.rejected_reason}
                         </p>
                       )}
@@ -260,7 +260,7 @@ function Row({ label, value, mono = false }: { label: string; value: string; mon
   return (
     <div className="flex items-center justify-between gap-2">
       <dt className="text-slate-500">{label}</dt>
-      <dd className={`text-slate-300 ${mono ? "font-mono" : ""}`}>{value}</dd>
+      <dd className={`text-slate-700 ${mono ? "font-mono" : ""}`}>{value}</dd>
     </div>
   );
 }

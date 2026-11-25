@@ -104,38 +104,38 @@ export function Overview() {
                   </StatusPill>
                 </Row>
                 <Row label="Simulation clock">
-                  <span className="font-mono text-slate-200">{clock(status?.simulation_time_s)}</span>
+                  <span className="font-mono text-slate-800">{clock(status?.simulation_time_s)}</span>
                 </Row>
                 <Row label="Steps executed">
-                  <span className="font-mono text-slate-200">{int(metrics?.steps)}</span>
+                  <span className="font-mono text-slate-800">{int(metrics?.steps)}</span>
                 </Row>
                 <Row label="Decisions recorded">
-                  <span className="font-mono text-slate-200">{int(status?.decisions)}</span>
+                  <span className="font-mono text-slate-800">{int(status?.decisions)}</span>
                 </Row>
                 <Row label="Pending events">
-                  <span className="font-mono text-slate-200">{int(status?.pending_events)}</span>
+                  <span className="font-mono text-slate-800">{int(status?.pending_events)}</span>
                 </Row>
                 <Row label="Agent availability">
-                  <span className="font-mono text-slate-200">
+                  <span className="font-mono text-slate-800">
                     {pct(metrics?.agent_availability_pct)}
                   </span>
                 </Row>
                 <Row label="Orchestrator latency">
-                  <span className="font-mono text-slate-200">
+                  <span className="font-mono text-slate-800">
                     {isNumber(metrics?.orchestrator_processing_latency_ms)
                       ? `${metrics.orchestrator_processing_latency_ms.toFixed(1)} ms`
                       : EMPTY}
                   </span>
                 </Row>
                 <Row label="Accepted / rejected">
-                  <span className="font-mono text-slate-200">
+                  <span className="font-mono text-slate-800">
                     {int(metrics?.accepted_decisions)} / {int(metrics?.rejected_decisions)}
                   </span>
                 </Row>
               </dl>
 
               {status?.config && (
-                <div className="mt-3 rounded-lg border border-white/5 bg-white/[0.02] p-2.5">
+                <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                     Active configuration
                   </p>
@@ -168,10 +168,10 @@ export function Overview() {
                 {agents.map((agent) => (
                   <li
                     key={agent.agent}
-                    className="rounded-lg border border-white/5 bg-white/[0.02] p-2.5"
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-slate-200">
+                      <span className="text-sm font-medium text-slate-800">
                         {AGENT_LABELS[agent.agent] ?? agentLabel(agent.agent)}
                       </span>
                       <StatusPill tone={healthTone(agent.health)} dot>
@@ -182,7 +182,7 @@ export function Overview() {
                       {agent.message || AGENT_DESCRIPTIONS[agent.agent] || "No status message"}
                     </p>
                     {isNumber(agent.latency_ms) && (
-                      <p className="mt-1 font-mono text-[10px] text-slate-600">
+                      <p className="mt-1 font-mono text-[10px] text-slate-400">
                         latency {agent.latency_ms.toFixed(1)} ms
                       </p>
                     )}
@@ -207,20 +207,20 @@ export function Overview() {
                 {traffic ? (
                   <dl className="space-y-2 text-sm">
                     <Row label="Vehicles in network">
-                      <span className="font-mono text-slate-200">{int(traffic.vehicle_count)}</span>
+                      <span className="font-mono text-slate-800">{int(traffic.vehicle_count)}</span>
                     </Row>
                     <Row label="Mean speed">
-                      <span className="font-mono text-slate-200">
+                      <span className="font-mono text-slate-800">
                         {num(traffic.average_speed_mps)} m/s
                       </span>
                     </Row>
                     <Row label="Congested junctions">
-                      <span className="font-mono text-slate-200">
+                      <span className="font-mono text-slate-800">
                         {traffic.congested_junctions.length}
                       </span>
                     </Row>
                     <Row label="Signalised junctions tracked">
-                      <span className="font-mono text-slate-200">
+                      <span className="font-mono text-slate-800">
                         {Object.keys(traffic.junction_levels).length}
                       </span>
                     </Row>
@@ -251,11 +251,11 @@ export function Overview() {
                         key={`${vehicle.event_id}-${vehicle.vehicle_id}`}
                         className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/20 bg-rose-500/[0.06] px-2.5 py-2"
                       >
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-rose-200">
+                        <span className="flex items-center gap-1.5 text-xs font-medium text-red-700">
                           <Siren className="h-3.5 w-3.5" aria-hidden />
                           {vehicle.vehicle_id}
                         </span>
-                        <span className="font-mono text-[10px] text-rose-300/80">
+                        <span className="font-mono text-[10px] text-red-700/80">
                           {vehicle.tls_id ? `next ${vehicle.tls_id}` : "no TLS"}
                           {isNumber(vehicle.eta_s) ? ` · ${vehicle.eta_s.toFixed(0)}s` : ""}
                         </span>
@@ -281,13 +281,13 @@ export function Overview() {
               <div className="grid gap-3 md:grid-cols-4">
                 <div>
                   <p className="stat-label">Type</p>
-                  <p className="mt-1 text-sm font-medium text-slate-200">
+                  <p className="mt-1 text-sm font-medium text-slate-800">
                     {titleCase(latest.decision_type)}
                   </p>
                 </div>
                 <div>
                   <p className="stat-label">Source</p>
-                  <p className="mt-1 text-sm text-slate-200">
+                  <p className="mt-1 text-sm text-slate-800">
                     {latest.source_agent ? agentLabel(latest.source_agent) : EMPTY}
                   </p>
                 </div>
@@ -315,17 +315,17 @@ export function Overview() {
                 </div>
                 <div>
                   <p className="stat-label">Simulation time</p>
-                  <p className="mt-1 font-mono text-sm text-slate-200">
+                  <p className="mt-1 font-mono text-sm text-slate-800">
                     {clock(latest.timestamp_s)}
                   </p>
                 </div>
                 <div className="md:col-span-4">
                   <p className="stat-label">Explanation</p>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-300">
+                  <p className="mt-1 text-sm leading-relaxed text-slate-700">
                     {latest.explanation || "No explanation recorded for this decision."}
                   </p>
                   {latest.rejected_reason && (
-                    <p className="mt-1 text-xs text-rose-300">
+                    <p className="mt-1 text-xs text-red-700">
                       Rejected: {latest.rejected_reason}
                     </p>
                   )}
@@ -375,10 +375,10 @@ export function Overview() {
 
           {metrics?.notes && metrics.notes.length > 0 && (
             <Panel title="Backend notes" subtitle="SystemMetrics.notes">
-              <ul className="space-y-1 text-xs text-slate-400">
+              <ul className="space-y-1 text-xs text-slate-500">
                 {metrics.notes.map((note, index) => (
                   <li key={index} className="flex gap-2">
-                    <Users className="mt-0.5 h-3 w-3 shrink-0 text-slate-600" aria-hidden />
+                    <Users className="mt-0.5 h-3 w-3 shrink-0 text-slate-400" aria-hidden />
                     {note}
                   </li>
                 ))}

@@ -242,13 +242,37 @@ def test_service_exposes_json_ready_methods():
     w = FakeWorld()
     svc = OrchestratorService(OrchestratorConfig(), ControlMode.FULL, orchestrator_factory=lambda: full_orchestrator(w))
     assert svc.get_status()["initialized"] is False
-    assert svc.start_simulation()["status"] == "started"
+    assert svc.start_simulation()["started"] is True
     svc.stop_simulation()
     for call in (svc.get_status, svc.get_city_state, svc.get_agent_status, svc.get_decisions, svc.get_emergency_events,
                  svc.get_traffic_analytics, svc.get_parking_analytics, svc.get_metrics):
         json.dumps(call())
     json.dumps(svc.get_latest_decision())
     assert svc.get_agent_status("traffic_mind")["agent"] == "traffic_mind"
+
+
+def test_dashboard_contract_shapes_and_safety_counter():
+    """The JSON the dashboard consumes: lists where it expects lists, null where nothing is measured."""
+    from backend.orchestrator.service import OrchestratorService
+    w = FakeWorld()
+    svc = OrchestratorService(OrchestratorConfig(), ControlMode.FULL, orchestrator_factory=lambda: full_orchestrator(w))
+    out = svc.step_simulation(40)
+    assert out["decisions"] and all(d["priority"] in (1, 2, 3) for d in out["decisions"])
+    svc.stop_simulation()
+    agents = svc.get_agent_status()
+    assert isinstance(agents, list) and {a["agent"] for a in agents} == {"traffic_mind", "green_corridor", "park_sense"}
+    decs = svc.get_decisions(50)
+    assert [d["timestamp_s"] for d in decs] == sorted((d["timestamp_s"] for d in decs), reverse=True)   # newest first
+    p1 = [d for d in decs if d["decision_type"] == "EMERGENCY_PRIORITY"]
+    assert p1 and any(d["applied"] and d["validation"]["status"] == "VALID" for d in p1)
+    m = svc.get_metrics()
+    assert m["safety"]["applied_without_valid_validation"] == 0 and m["safety"]["applied_actions"] >= 1
+    assert isinstance(m["agent_availability_pct"], float) and m["parking_search_time_s"] is None
+    mixed = svc.get_emergency_events()
+    assert any("vehicle_id" in x for x in mixed) and any("event_type" in x for x in mixed)
+    city = svc.get_city_state()
+    assert city["emergency_vehicles"] and city["signals"]
+    json.dumps(city)
 
 
 # ---- real SUMO, all three real agents (skipped when SUMO / traci are not installed) -----------------------
@@ -289,3 +313,12 @@ def test_green_audit_measures_completed_greens_and_flags_overruns():
     assert s["greens_measured"] == 2
     assert [r["tls_id"] for r in s["over_emergency_cap"]] == ["B1"]
     assert s["max_green_normal_s"] == 5.0
+
+
+def test_network_topology_comes_from_the_scenario_net_file():
+    from backend.orchestrator.service import OrchestratorService
+    n = OrchestratorService().get_network()
+    assert "not latitude/longitude" in n["coordinate_system"]
+    assert sum(1 for j in n["junctions"] if j["traffic_light"]) == 9
+    assert {z["zone_id"] for z in n["parking_zones"]} == {"PA_A", "PA_B", "PA_C", "PA_D", "PA_E"}
+    assert all(e["shape"] for e in n["edges"])

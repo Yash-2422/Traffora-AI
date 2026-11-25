@@ -13,12 +13,12 @@ import { EMPTY, int, isNumber, num, pct, titleCase } from "../lib/format";
 const network = networkJson as unknown as NetworkData;
 
 const LEVEL_COLORS: Record<string, string> = {
-  HIGH: "#f43f5e",
-  MEDIUM: "#f59e0b",
-  LOW: "#10b981",
+  HIGH: "#DC2626",
+  MEDIUM: "#D97706",
+  LOW: "#16A34A",
 };
 
-const DEFAULT_COLOR = "#475569";
+const DEFAULT_COLOR = "#94A3B8";
 
 /**
  * The SUMO network is a planar coordinate system, not latitude/longitude.
@@ -85,7 +85,7 @@ export function CityMap() {
         subtitle={`${network.junctions.length} junctions · ${network.tlsJunctions.length} signalised · source: ${network.source}`}
         flush
         actions={
-          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500">
             <input
               type="checkbox"
               checked={showEdges}
@@ -106,7 +106,7 @@ export function CityMap() {
             zoomSnap={0.25}
             attributionControl={false}
             className="h-full w-full"
-            style={{ background: "#070b14" }}
+            style={{ background: "#F5F7FA" }}
           >
             <FitBounds />
 
@@ -115,7 +115,7 @@ export function CityMap() {
                 <Polyline
                   key={id}
                   positions={shape.map(([x, y]) => [y, x] as [number, number])}
-                  pathOptions={{ color: "#1e293b", weight: 2, opacity: 0.9 }}
+                  pathOptions={{ color: "#CBD5E1", weight: 2, opacity: 0.9 }}
                 />
               ))}
 
@@ -124,7 +124,7 @@ export function CityMap() {
               <Polyline
                 key={`route-${vehicle.event_id}`}
                 positions={points}
-                pathOptions={{ color: "#f43f5e", weight: 4, opacity: 0.85, dashArray: "8 6" }}
+                pathOptions={{ color: "#DC2626", weight: 4, opacity: 0.85, dashArray: "8 6" }}
               >
                 <Tooltip sticky>{vehicle.vehicle_id} route ({vehicle.route.length} edges)</Tooltip>
               </Polyline>
@@ -157,7 +157,7 @@ export function CityMap() {
                       <p className="font-semibold">{junction.id}</p>
                       <p>Type: {junction.type}</p>
                       <p>Congestion: {level ? titleCase(level) : "not reported"}</p>
-                      <p className="font-mono text-[10px] text-slate-400">
+                      <p className="font-mono text-[10px] text-slate-500">
                         x={junction.x} y={junction.y}
                       </p>
                     </div>
@@ -173,10 +173,10 @@ export function CityMap() {
               const color = !isNumber(occupancy)
                 ? "#64748b"
                 : occupancy >= 90
-                  ? "#f43f5e"
+                  ? "#DC2626"
                   : occupancy >= 70
-                    ? "#f59e0b"
-                    : "#22d3ee";
+                    ? "#D97706"
+                    : "#2563EB";
               return (
                 <CircleMarker
                   key={zone.zone_id}
@@ -207,7 +207,7 @@ export function CityMap() {
                 key={destination.id}
                 center={[destination.y, destination.x]}
                 radius={6}
-                pathOptions={{ color: "#a78bfa", fillColor: "#a78bfa", fillOpacity: 0.5, weight: 2 }}
+                pathOptions={{ color: "#7C3AED", fillColor: "#7C3AED", fillOpacity: 0.5, weight: 2 }}
               >
                 <Tooltip direction="top" offset={[0, -6]}>{destination.name}</Tooltip>
               </CircleMarker>
@@ -219,10 +219,10 @@ export function CityMap() {
                 key={vehicle.event_id}
                 center={[junction.y, junction.x]}
                 radius={13}
-                pathOptions={{ color: "#fb7185", fillColor: "#f43f5e", fillOpacity: 0.5, weight: 3 }}
+                pathOptions={{ color: "#DC2626", fillColor: "#DC2626", fillOpacity: 0.5, weight: 3 }}
               >
                 <Tooltip direction="top" offset={[0, -10]} permanent>
-                  <span className="text-[10px] font-bold text-rose-600">{vehicle.vehicle_id}</span>
+                  <span className="text-[10px] font-bold text-red-600">{vehicle.vehicle_id}</span>
                 </Tooltip>
                 <Popup>
                   <div className="space-y-1">
@@ -238,16 +238,16 @@ export function CityMap() {
           </MapContainer>
 
           {/* Legend */}
-          <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-lg border border-white/10 bg-ink-950/85 p-2.5 backdrop-blur">
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+          <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-lg border border-slate-300 bg-white/90 p-2.5 backdrop-blur">
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
               Legend
             </p>
-            <ul className="space-y-1 text-[10px] text-slate-300">
-              <LegendItem color="#10b981" label="Low congestion" />
-              <LegendItem color="#f59e0b" label="Medium congestion" />
-              <LegendItem color="#f43f5e" label="High congestion / emergency" />
-              <LegendItem color="#22d3ee" label="Parking zone" />
-              <LegendItem color="#a78bfa" label="Destination (hospital)" />
+            <ul className="space-y-1 text-[10px] text-slate-700">
+              <LegendItem color="#16A34A" label="Low congestion" />
+              <LegendItem color="#D97706" label="Medium congestion" />
+              <LegendItem color="#DC2626" label="High congestion / emergency" />
+              <LegendItem color="#2563EB" label="Parking zone" />
+              <LegendItem color="#7C3AED" label="Destination (hospital)" />
             </ul>
           </div>
         </div>
@@ -255,28 +255,36 @@ export function CityMap() {
 
       <div className="space-y-4">
         <Panel title="Map data sources" subtitle="No coordinates are fabricated">
-          <ul className="space-y-2 text-[11px] leading-relaxed text-slate-400">
+          <ul className="space-y-2 text-[11px] leading-relaxed text-slate-500">
             <li className="flex gap-2">
               <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
-              Junction and road geometry is exported from the real SUMO network
-              <span className="font-mono text-slate-500">grid.net.xml</span> by
-              <span className="font-mono text-slate-500"> scripts/export-network.mjs</span>.
-            </li>
+
+            <span>Junction and road geometry is exported from the real SUMO network
+              <span className="font-mono text-slate-500">grid3x3.net.xml</span> by
+              <span className="font-mono text-slate-500"> simulation/orchestrator/export_frontend_network.py</span>.</span>
+
+          </li>
             <li className="flex gap-2">
               <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
-              Congestion colours come from <span className="font-mono">city-state.traffic.junction_levels</span>.
-            </li>
+
+            <span>Congestion colours come from <span className="font-mono">city-state.traffic.junction_levels</span>.</span>
+
+          </li>
             <li className="flex gap-2">
               <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
-              Parking positions come from the orchestrator's
-              <span className="font-mono"> parking_data/zones.json</span>; occupancy from the API.
-            </li>
+
+            <span>Parking positions come from the orchestrator's
+              <span className="font-mono"> scenarios/zones.json</span>; occupancy from the API.</span>
+
+          </li>
             <li className="flex gap-2">
               <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden />
-              The API does not expose vehicle x/y. Emergency vehicles are therefore drawn at their
+
+            <span>The API does not expose vehicle x/y. Emergency vehicles are therefore drawn at their
               <em> next signalised junction</em>, with the route polyline built from the reported
-              edge IDs.
-            </li>
+              edge IDs.</span>
+
+          </li>
           </ul>
         </Panel>
 
@@ -300,9 +308,9 @@ export function CityMap() {
                 .map(([junction, level]) => (
                   <div
                     key={junction}
-                    className="flex items-center justify-between rounded-md border border-white/5 bg-white/[0.02] px-2 py-1.5"
+                    className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5"
                   >
-                    <span className="font-mono text-xs text-slate-300">{junction}</span>
+                    <span className="font-mono text-xs text-slate-700">{junction}</span>
                     <StatusPill tone={levelTone(level)}>{titleCase(level)}</StatusPill>
                   </div>
                 ))}
@@ -323,13 +331,13 @@ export function CityMap() {
                 return (
                   <li
                     key={zone.zone_id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-white/5 bg-white/[0.02] px-2 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5"
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       <Car className="h-3 w-3 shrink-0 text-accent" aria-hidden />
-                      <span className="truncate text-xs text-slate-300">{zone.name}</span>
+                      <span className="truncate text-xs text-slate-700">{zone.name}</span>
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                    <span className="shrink-0 font-mono text-[10px] text-slate-500">
                       {live ? `${live.available}/${live.capacity}` : "—"}
                     </span>
                   </li>
@@ -361,15 +369,15 @@ export function CityMap() {
                   className="rounded-md border border-rose-500/20 bg-rose-500/[0.06] p-2"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-red-700">
                       <Siren className="h-3 w-3" aria-hidden />
                       {vehicle.vehicle_id}
                     </span>
-                    <span className="font-mono text-[10px] text-rose-300/80">
+                    <span className="font-mono text-[10px] text-red-700/80">
                       {vehicle.tls_id ?? "no TLS"}
                     </span>
                   </div>
-                  <p className="mt-1 font-mono text-[10px] text-slate-400">
+                  <p className="mt-1 font-mono text-[10px] text-slate-500">
                     {num(vehicle.distance_m, 0)} m · ETA {num(vehicle.eta_s, 0)} s ·{" "}
                     {vehicle.route.length} edges
                   </p>
@@ -412,7 +420,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <dt className="text-slate-500">{label}</dt>
-      <dd className="font-mono text-slate-300">{value}</dd>
+      <dd className="font-mono text-slate-700">{value}</dd>
     </div>
   );
 }

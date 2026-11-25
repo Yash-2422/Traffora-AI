@@ -4,44 +4,22 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: {
-          950: "#070b14",
-          900: "#0b1220",
-          850: "#0f172a",
-          800: "#131c31",
-          700: "#1c2740",
-          600: "#2a3855",
-        },
-        accent: {
-          DEFAULT: "#22d3ee",
-          soft: "#67e8f9",
-          deep: "#0891b2",
-        },
+        app: "#F5F7FA",
+        ink: "#202938",
+        muted: "#64748B",
+        line: "#E2E8F0",
+        brand: { DEFAULT: "#2563EB", soft: "#EFF6FF", dark: "#1D4ED8" },
+        ok: { DEFAULT: "#16A34A", soft: "#F0FDF4" },
+        warn: { DEFAULT: "#D97706", soft: "#FFFBEB" },
+        bad: { DEFAULT: "#DC2626", soft: "#FEF2F2" },
+        neutral: "#94A3B8",
+        accent: { DEFAULT: "#2563EB", soft: "#3B82F6", deep: "#1D4ED8" },
       },
       fontFamily: {
-        sans: [
-          "Inter",
-          "ui-sans-serif",
-          "system-ui",
-          "-apple-system",
-          "Segoe UI",
-          "Roboto",
-          "sans-serif",
-        ],
-        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
-      boxShadow: {
-        panel: "0 1px 0 0 rgba(255,255,255,0.04) inset, 0 20px 40px -24px rgba(0,0,0,0.9)",
-      },
-      keyframes: {
-        pulseRing: {
-          "0%": { transform: "scale(0.8)", opacity: "0.9" },
-          "100%": { transform: "scale(2.2)", opacity: "0" },
-        },
-      },
-      animation: {
-        pulseRing: "pulseRing 1.8s ease-out infinite",
-      },
+      boxShadow: { panel: "0 1px 2px 0 rgba(15, 23, 42, 0.05)" },
     },
   },
   plugins: [],

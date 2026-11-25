@@ -87,6 +87,8 @@ class Orchestrator:
         self._step_recs: List[Any] = []
         self._reject_backoff: Dict[Any, float] = {}
         self.green_audit = GreenAudit()
+        self.vehicles_departed = 0
+        self.signal_snapshot: Dict[str, Any] = {}      # replaced atomically each step; safe to read from the API thread
         self.agent_outputs: Dict[str, Dict[str, Any]] = {}   # latest raw agent outputs (analytics endpoints)
         self.events.register_handler(EventType.SIGNAL_PRIORITY_REQUEST, self._on_priority_request)
 
@@ -191,14 +193,24 @@ class Orchestrator:
     def _audit_greens(self, now: float) -> None:
         try:
             locked = set(self.state.city_state().locked_junctions)
+            snap: Dict[str, Any] = {}
             for tls in self.coordinator.connection.trafficlight.getIDList():
                 live = self.coordinator.live_state(tls)
-                kind = self.coordinator.program_info(tls).phases[live.phase_index].kind
+                program = self.coordinator.program_info(tls)
+                kind = program.phases[live.phase_index].kind
                 self.green_audit.observe(now, tls, live.phase_index, live.elapsed_s or 0.0, kind, tls in locked)
+                snap[tls] = {"tls_id": tls, "sim_time_s": now, "phase_index": live.phase_index, "phase_kind": kind,
+                             "remaining_s": live.remaining_s, "elapsed_s": live.elapsed_s,
+                             "state": self.coordinator.signal_state_string(tls),
+                             "emergency_locked": tls in locked,
+                             "links": self.coordinator.signal_links(tls),
+                             "program": [p.model_dump(mode="json") for p in program.phases]}
+            self.signal_snapshot = snap
         except Exception:                                   # an audit must never disturb the run
             logger.debug("green audit skipped at t=%s", now, exc_info=True)
 
     def _record_arrivals(self, obs: Any) -> None:
+        self.vehicles_departed += len(getattr(obs, "departed", []) or [])
         for vid in obs.arrived:
             self.metrics.record_arrival(vid, self.coordinator.depart_time_s.get(vid), obs.sim_time_s,
                                         self.coordinator.is_emergency_id(vid))

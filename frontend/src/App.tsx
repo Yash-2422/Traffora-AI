@@ -7,6 +7,7 @@ import { GreenCorridor } from "./pages/GreenCorridor";
 import { ParkSense } from "./pages/ParkSense";
 import { Orchestrator } from "./pages/Orchestrator";
 import { Analytics } from "./pages/Analytics";
+import { DriverAssistant } from "./pages/DriverAssistant";
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="/parking" element={<ParkSense />} />
         <Route path="/orchestrator" element={<Orchestrator />} />
         <Route path="/analytics" element={<Analytics />} />
+        <Route path="/driver" element={<DriverAssistant />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

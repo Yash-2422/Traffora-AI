@@ -75,10 +75,10 @@ export function Orchestrator() {
             ) : (
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {agentList.map((agent) => (
-                  <article key={agent.agent} className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+                  <article key={agent.agent} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">
+                        <p className="truncate text-sm font-semibold text-slate-900">
                           {AGENT_LABELS[agent.agent] ?? agentLabel(agent.agent)}
                         </p>
                         <p className="font-mono text-[10px] text-slate-500">{agent.agent}</p>
@@ -87,7 +87,7 @@ export function Orchestrator() {
                         {titleCase(agent.health)}
                       </StatusPill>
                     </div>
-                    <p className="mt-2 text-[11px] leading-snug text-slate-400">
+                    <p className="mt-2 text-[11px] leading-snug text-slate-500">
                       {agent.message || AGENT_DESCRIPTIONS[agent.agent] || EMPTY}
                     </p>
                     <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
@@ -119,7 +119,7 @@ export function Orchestrator() {
               ) : (
                 <div className="max-h-[26rem] space-y-2 overflow-y-auto pr-1">
                   {latest.map((decision) => (
-                    <div key={decision.decision_id} className="rounded-lg border border-white/5 bg-white/[0.02] p-2.5">
+                    <div key={decision.decision_id} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusPill tone={decision.applied ? "good" : "bad"}>
                           {decision.applied ? "Applied" : "Rejected"}
@@ -130,7 +130,7 @@ export function Orchestrator() {
                           {priorityLabel(decision.priority)}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs leading-snug text-slate-300">
+                      <p className="mt-1 text-xs leading-snug text-slate-700">
                         {decision.explanation || "No explanation recorded."}
                       </p>
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-slate-500">
@@ -140,7 +140,7 @@ export function Orchestrator() {
                         {decision.validation && <span>validation: {decision.validation.status}</span>}
                       </div>
                       {decision.rejected_reason && (
-                        <p className="mt-1 text-[10px] text-rose-300">{decision.rejected_reason}</p>
+                        <p className="mt-1 text-[10px] text-red-700">{decision.rejected_reason}</p>
                       )}
                     </div>
                   ))}
@@ -176,13 +176,13 @@ export function Orchestrator() {
                       {decision.validation?.reasons.length ? (
                         <ul className="mt-1.5 space-y-0.5">
                           {decision.validation.reasons.map((reason, index) => (
-                            <li key={index} className="text-[11px] leading-snug text-rose-200/90">
+                            <li key={index} className="text-[11px] leading-snug text-red-700">
                               · {reason}
                             </li>
                           ))}
                         </ul>
                       ) : (
-                        <p className="mt-1 text-[11px] text-rose-200/90">
+                        <p className="mt-1 text-[11px] text-red-700">
                           {decision.rejected_reason || "No reason recorded."}
                         </p>
                       )}
@@ -255,7 +255,7 @@ function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
       <dt className="text-slate-500">{label}</dt>
-      <dd className="truncate font-mono text-slate-300" title={value}>
+      <dd className="truncate font-mono text-slate-700" title={value}>
         {value}
       </dd>
     </div>

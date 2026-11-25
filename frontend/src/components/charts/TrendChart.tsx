@@ -26,11 +26,11 @@ interface TrendChartProps {
 }
 
 const tooltipStyle = {
-  backgroundColor: "#0f172a",
-  border: "1px solid rgba(255,255,255,0.08)",
+  backgroundColor: "#FFFFFF",
+  border: "1px solid #E2E8F0",
   borderRadius: 8,
   fontSize: 12,
-  color: "#e2e8f0",
+  color: "#202938",
 } as const;
 
 export function TrendChart({ data, series, height = 240, yUnit }: TrendChartProps) {
@@ -49,23 +49,23 @@ export function TrendChart({ data, series, height = 240, yUnit }: TrendChartProp
     <div style={{ height }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={usable} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
-          <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+          <CartesianGrid stroke="#E2E8F0" vertical={false} />
           <XAxis
             dataKey="t"
-            stroke="#475569"
+            stroke="#94A3B8"
             tick={{ fontSize: 10, fill: "#64748b" }}
             tickFormatter={(value: number) => `${Math.round(value)}s`}
             minTickGap={24}
           />
           <YAxis
-            stroke="#475569"
+            stroke="#94A3B8"
             tick={{ fontSize: 10, fill: "#64748b" }}
             width={48}
             tickFormatter={(value: number) => (yUnit ? `${value}${yUnit}` : String(value))}
           />
           <Tooltip
             contentStyle={tooltipStyle}
-            labelStyle={{ color: "#94a3b8" }}
+            labelStyle={{ color: "#64748B" }}
             labelFormatter={(value) => `t = ${Math.round(Number(value))}s`}
             formatter={(value, name) => {
               const config = series.find((s) => s.label === name);
@@ -74,7 +74,7 @@ export function TrendChart({ data, series, height = 240, yUnit }: TrendChartProp
             }}
           />
           <Legend
-            wrapperStyle={{ fontSize: 11, color: "#94a3b8", paddingTop: 6 }}
+            wrapperStyle={{ fontSize: 11, color: "#64748B", paddingTop: 6 }}
             iconType="plainline"
           />
           {series.map((s) => (

@@ -1,5 +1,14 @@
 # Traffora-AI Frontend — Architecture
 
+> **Update (light theme + contract).** The API contract below is served by `backend/orchestrator/contract.py`, which
+> translates the orchestrator's own models into these shapes (`/network`, `/signals` and `/city-state.signals` are extra,
+> real endpoints/fields). The map geometry in `src/data/network.json` is now exported from the *shared scenario's*
+> network (TrafficMind 3x3 grid) by `simulation/orchestrator/export_frontend_network.py`; the older references below to
+> `unified.sumocfg`, `grid.net.xml` and `parking_data/zones.json` do not apply. The dashboard uses the light theme, adds
+> the GreenCorridor preemption timeline, live intersection diagram and safety panel, and a Driver Parking Assistant
+> (`/driver`). No WebSocket exists; the dashboard polls. The Verification table below was written for the original
+> build and has NOT been re-run for these changes.
+
 This document describes the React dashboard that consumes the existing
 orchestrator HTTP API. It is derived from a line-by-line reading of
 `backend/orchestrator/api.py`, `backend/orchestrator/schemas.py` and

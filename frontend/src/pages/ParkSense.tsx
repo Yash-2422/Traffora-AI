@@ -142,7 +142,7 @@ export function ParkSense() {
                         <td className="table-cell text-right font-mono">{int(zone.available)}</td>
                         <td className="table-cell text-right">
                           <div className="flex items-center justify-end gap-2">
-                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/5">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-50">
                               <div
                                 className={`h-full rounded-full ${
                                   zone.occupancy_pct >= 90
@@ -183,11 +183,11 @@ export function ParkSense() {
                 {recommendations.slice(0, 24).map((rec, index) => (
                   <article
                     key={`${rec.decisionId}-${rec.zone_id}-${index}`}
-                    className="rounded-lg border border-white/5 bg-white/[0.02] p-3"
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">{rec.name || rec.zone_id}</p>
+                        <p className="truncate text-sm font-semibold text-slate-900">{rec.name || rec.zone_id}</p>
                         <p className="font-mono text-[10px] text-slate-500">{rec.zone_id}</p>
                       </div>
                       <StatusPill tone={rec.applied ? "good" : "neutral"}>
@@ -199,7 +199,7 @@ export function ParkSense() {
                       <Metric label="Free" value={int(rec.available)} />
                       <Metric label="Occ." value={pct(rec.occupancy_pct, 0)} />
                     </div>
-                    <p className="mt-2 text-[11px] leading-snug text-slate-400">{rec.reason || rec.explanation || EMPTY}</p>
+                    <p className="mt-2 text-[11px] leading-snug text-slate-500">{rec.reason || rec.explanation || EMPTY}</p>
                   </article>
                 ))}
               </div>
@@ -215,16 +215,16 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <dt className="text-slate-500">{label}</dt>
-      <dd className="font-mono text-slate-300">{value}</dd>
+      <dd className="font-mono text-slate-700">{value}</dd>
     </div>
   );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md bg-white/[0.03] px-1.5 py-1">
+    <div className="rounded-md bg-white px-1.5 py-1">
       <p className="text-[9px] uppercase tracking-[0.1em] text-slate-500">{label}</p>
-      <p className="font-mono text-xs text-slate-200">{value}</p>
+      <p className="font-mono text-xs text-slate-800">{value}</p>
     </div>
   );
 }

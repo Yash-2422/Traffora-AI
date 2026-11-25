@@ -7,19 +7,19 @@ export function TopBar({ title, subtitle, onMenu }: { title: string; subtitle?: 
   const { error, refreshing, lastUpdated, refresh } = useAppData();
 
   return (
-    <header className="sticky top-0 z-20 border-b border-white/5 bg-ink-950/85 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
       <div className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
         <button
           type="button"
           onClick={onMenu}
-          className="rounded-lg border border-white/10 p-1.5 text-slate-300 hover:bg-white/5 lg:hidden"
+          className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-50 lg:hidden"
           aria-label="Open navigation"
         >
           <Menu className="h-4 w-4" />
         </button>
 
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-semibold tracking-tight text-white sm:text-lg">
+          <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
             {title}
           </h1>
           {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}
@@ -29,8 +29,8 @@ export function TopBar({ title, subtitle, onMenu }: { title: string; subtitle?: 
           <span
             className={`chip ${
               error
-                ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-                : "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                ? "border-rose-500/30 bg-rose-500/10 text-red-700"
+                : "border-emerald-500/25 bg-emerald-500/10 text-green-700"
             }`}
             title={error ? error.message : "API reachable"}
           >
@@ -46,7 +46,7 @@ export function TopBar({ title, subtitle, onMenu }: { title: string; subtitle?: 
             type="button"
             onClick={() => void refresh()}
             disabled={refreshing}
-            className="rounded-lg border border-white/10 p-1.5 text-slate-300 hover:bg-white/5 disabled:opacity-50"
+            className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             aria-label="Refresh data"
             title="Refresh now"
           >
@@ -55,7 +55,7 @@ export function TopBar({ title, subtitle, onMenu }: { title: string; subtitle?: 
         </div>
       </div>
 
-      <div className="border-t border-white/5 px-4 py-2.5 sm:px-6">
+      <div className="border-t border-slate-200 px-4 py-2.5 sm:px-6">
         <SimulationControls compact />
       </div>
     </header>

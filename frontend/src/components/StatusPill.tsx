@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 export type PillTone = "neutral" | "good" | "warn" | "bad" | "accent" | "info";
 
 const TONES: Record<PillTone, string> = {
-  neutral: "border-white/10 bg-white/5 text-slate-300",
-  good: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  warn: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-  bad: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+  neutral: "border-slate-300 bg-slate-50 text-slate-700",
+  good: "border-emerald-500/30 bg-emerald-500/10 text-green-700",
+  warn: "border-amber-500/30 bg-amber-500/10 text-amber-700",
+  bad: "border-rose-500/30 bg-rose-500/10 text-red-700",
   accent: "border-accent/30 bg-accent/10 text-accent",
-  info: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+  info: "border-sky-500/30 bg-sky-500/10 text-blue-700",
 };
 
 interface StatusPillProps {

@@ -13,10 +13,10 @@ interface StatCardProps {
 }
 
 const TONES: Record<string, string> = {
-  default: "text-white",
-  good: "text-emerald-400",
-  warn: "text-amber-400",
-  bad: "text-rose-400",
+  default: "text-slate-900",
+  good: "text-green-600",
+  warn: "text-amber-600",
+  bad: "text-red-600",
   accent: "text-accent",
 };
 
@@ -37,7 +37,7 @@ export function StatCard({
       </div>
       <div className="mt-2 flex items-baseline gap-1.5">
         <span
-          className={`stat-value ${unavailable ? "text-slate-600" : TONES[tone]}`}
+          className={`stat-value ${unavailable ? "text-slate-400" : TONES[tone]}`}
           aria-label={unavailable ? "not measured" : undefined}
         >
           {value}

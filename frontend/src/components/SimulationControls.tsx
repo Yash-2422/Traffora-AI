@@ -20,22 +20,22 @@ export function SimulationControls({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="chip border-white/10 bg-white/5 text-slate-300">
+        <span className="chip border-slate-300 bg-slate-50 text-slate-700">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              running ? "animate-pulse bg-emerald-400" : "bg-slate-500"
+              running ? "animate-pulse bg-green-600" : "bg-slate-400"
             }`}
             aria-hidden
           />
           {running ? "Running" : "Stopped"}
         </span>
 
-        <span className="chip border-white/10 bg-white/5 font-mono text-slate-300">
+        <span className="chip border-slate-300 bg-slate-50 font-mono text-slate-700">
           t = {clock(simTime)}
         </span>
 
         {!compact && (
-          <span className="chip border-white/10 bg-white/5 text-slate-400">
+          <span className="chip border-slate-300 bg-slate-50 text-slate-500">
             {status?.pending_events ?? 0} pending · {status?.decisions ?? 0} decisions
           </span>
         )}
@@ -93,18 +93,18 @@ export function SimulationControls({ compact = false }: { compact?: boolean }) {
           role="alert"
           className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.07] px-3 py-2"
         >
-          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" aria-hidden />
-          <p className="text-xs text-rose-200">
+          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" aria-hidden />
+          <p className="text-xs text-red-700">
             {error.message}
-            {error.code ? <span className="ml-1 text-rose-300/60">({error.code})</span> : null}
+            {error.code ? <span className="ml-1 text-red-700/60">({error.code})</span> : null}
           </p>
         </div>
       )}
 
       {notice && !error && (
         <div className="flex items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2">
-          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden />
-          <p className="text-xs text-emerald-200">{notice}</p>
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-600" aria-hidden />
+          <p className="text-xs text-green-700">{notice}</p>
         </div>
       )}
     </div>

@@ -89,7 +89,7 @@ export function Analytics() {
                 data={history}
                 height={230}
                 yUnit="s"
-                series={[{ key: "waiting", label: "Avg waiting", color: "#22d3ee", unit: " s" }]}
+                series={[{ key: "waiting", label: "Avg waiting", color: "#2563EB", unit: " s" }]}
               />
             </Panel>
             <Panel title="Queue length" subtitle="Measured average per sample">
@@ -97,7 +97,7 @@ export function Analytics() {
                 data={history}
                 height={230}
                 yUnit="m"
-                series={[{ key: "queue", label: "Avg queue", color: "#f59e0b", unit: " m" }]}
+                series={[{ key: "queue", label: "Avg queue", color: "#D97706", unit: " m" }]}
               />
             </Panel>
             <Panel title="Travel time" subtitle="Measured average per sample">
@@ -105,7 +105,7 @@ export function Analytics() {
                 data={history}
                 height={230}
                 yUnit="s"
-                series={[{ key: "travel", label: "Avg travel", color: "#a78bfa", unit: " s" }]}
+                series={[{ key: "travel", label: "Avg travel", color: "#7C3AED", unit: " s" }]}
               />
             </Panel>
             <Panel title="Parking occupancy" subtitle="Measured aggregate per sample">
@@ -113,7 +113,7 @@ export function Analytics() {
                 data={history}
                 height={230}
                 yUnit="%"
-                series={[{ key: "occupancy", label: "Occupancy", color: "#34d399", unit: "%" }]}
+                series={[{ key: "occupancy", label: "Occupancy", color: "#16A34A", unit: "%" }]}
               />
             </Panel>
           </div>
@@ -124,8 +124,8 @@ export function Analytics() {
                 data={history}
                 height={220}
                 series={[
-                  { key: "departed", label: "Departed", color: "#38bdf8", unit: "" },
-                  { key: "arrived", label: "Arrived", color: "#4ade80", unit: "" },
+                  { key: "departed", label: "Departed", color: "#0EA5E9", unit: "" },
+                  { key: "arrived", label: "Arrived", color: "#16A34A", unit: "" },
                 ]}
               />
             </Panel>
@@ -165,33 +165,33 @@ export function Analytics() {
 
           <Panel title="Metric provenance" subtitle="What is measured and what is not">
             {metrics?.notes?.length ? (
-              <ul className="mb-3 space-y-1 rounded-lg border border-white/5 bg-white/[0.02] p-3">
+              <ul className="mb-3 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
                 {metrics.notes.map((note, index) => (
-                  <li key={index} className="text-[11px] leading-relaxed text-slate-400">
+                  <li key={index} className="text-[11px] leading-relaxed text-slate-500">
                     · {note}
                   </li>
                 ))}
               </ul>
             ) : null}
             <div className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
-                <p className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <BarChart3 className="h-3.5 w-3.5 text-accent" aria-hidden />
                   Time series
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
                   The backend exposes current values only — there is no history endpoint. These charts
                   accumulate the {history.length} samples this browser received while polling every{" "}
                   {(pollIntervalMs / 1000).toFixed(0)} s. Values are never interpolated or back-filled.
                 </p>
               </div>
-              <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
-                <p className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <Car className="h-3.5 w-3.5 text-accent" aria-hidden />
                   Missing values
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                  Any metric the orchestrator reports as <code className="font-mono text-slate-300">null</code>{" "}
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Any metric the orchestrator reports as <code className="font-mono text-slate-700">null</code>{" "}
                   is rendered as an em dash and excluded from the charts, so an unmeasured value can never be
                   mistaken for zero.
                 </p>
@@ -214,7 +214,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <dt className="text-slate-500">{label}</dt>
-      <dd className="font-mono text-slate-300">{value}</dd>
+      <dd className="font-mono text-slate-700">{value}</dd>
     </div>
   );
 }

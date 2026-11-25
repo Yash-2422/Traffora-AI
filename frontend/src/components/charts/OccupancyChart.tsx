@@ -12,9 +12,9 @@ import type { ParkingZone } from "../../lib/types";
 import { EmptyBlock } from "../AsyncState";
 
 function barColor(pct: number): string {
-  if (pct >= 90) return "#f43f5e";
-  if (pct >= 70) return "#f59e0b";
-  return "#10b981";
+  if (pct >= 90) return "#DC2626";
+  if (pct >= 70) return "#D97706";
+  return "#16A34A";
 }
 
 export function OccupancyChart({ zones, height = 240 }: { zones: ParkingZone[]; height?: number }) {
@@ -39,23 +39,23 @@ export function OccupancyChart({ zones, height = 240 }: { zones: ParkingZone[]; 
     <div style={{ height }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
-          <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-          <XAxis dataKey="name" stroke="#475569" tick={{ fontSize: 10, fill: "#64748b" }} />
+          <CartesianGrid stroke="#E2E8F0" vertical={false} />
+          <XAxis dataKey="name" stroke="#94A3B8" tick={{ fontSize: 10, fill: "#64748b" }} />
           <YAxis
             domain={[0, 100]}
-            stroke="#475569"
+            stroke="#94A3B8"
             tick={{ fontSize: 10, fill: "#64748b" }}
             width={44}
             tickFormatter={(value: number) => `${value}%`}
           />
           <Tooltip
-            cursor={{ fill: "rgba(255,255,255,0.04)" }}
+            cursor={{ fill: "#F1F5F9" }}
             contentStyle={{
-              backgroundColor: "#0f172a",
-              border: "1px solid rgba(255,255,255,0.08)",
+              backgroundColor: "#FFFFFF",
+              border: "1px solid #E2E8F0",
               borderRadius: 8,
               fontSize: 12,
-              color: "#e2e8f0",
+              color: "#202938",
             }}
             formatter={(value, _name, item) => {
               const payload = item?.payload as { available?: number; capacity?: number; label?: string };
