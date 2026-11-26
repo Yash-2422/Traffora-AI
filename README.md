@@ -3,7 +3,7 @@
 
 Traffora-AI is an intelligent urban mobility platform that uses **Agentic AI, multi-agent coordination, and traffic simulation** to improve urban transportation. It integrates traffic management, emergency vehicle prioritization, and smart parking into a unified system.
 
-🏆 **Winner – Agentic AI Hackathon 2026 | Team T032 – TripleX**
+🏆 **Winner – Agentic AI Hackathon 2026 | Team - TripleX**
 
 ---
 
@@ -103,7 +103,6 @@ Traffora-AI provides a unified dashboard for:
 **Winner – Agentic AI Hackathon 2026**
 
 - Team: TripleX
-- Team ID: T032
 - Members: Somil Jain, Yash Agrawal, Nishit Saxena
 - Event Dates: 21–22 November 2026
 - Organized by: Ulster University, UK
