@@ -34,7 +34,7 @@ def create_router(service: Optional[OrchestratorService] = None):
 
     @router.get("/health")
     def health():
-        return {"status": "ok", "simulation_initialized": svc._orch is not None}
+        return {"status": "ok", "simulation_initialized": svc._orch is not None, "cors_origins": cors_origins()}
 
     @router.post("/simulation/start")
     def start():
