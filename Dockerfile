@@ -11,6 +11,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libx11-6 libxext6 libxrender1 libxrandr2 libxcursor1 libxi6 libxft2 \
         libgl1 libglu1-mesa libfontconfig1 libfreetype6 \
+        libatomic1 libgomp1 libsm6 libice6 libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY deploy/requirements-deploy.txt deploy/requirements-deploy.txt
