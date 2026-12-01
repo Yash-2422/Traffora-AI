@@ -1,10 +1,17 @@
 # Traffora-AI backend: FastAPI orchestrator + SUMO + the three agents, in one container.
 # Python 3.12 because scikit-learn 1.9.1 (the version TrafficMind's models were saved with) needs Python >= 3.11.
-# First build attempt on 3.10 failed for exactly that reason; this version has not been built yet.
+# First build attempt on 3.10 failed for exactly that reason; the libX11 fix below came from a real Render log.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
+
+# The eclipse-sumo binary links against X11/OpenGL libraries even when run headless.
+# Without these Render logs "libX11.so.6: cannot open shared object file" and SUMO exits at once.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libx11-6 libxext6 libxrender1 libxrandr2 libxcursor1 libxi6 libxft2 \
+        libgl1 libglu1-mesa libfontconfig1 libfreetype6 \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY deploy/requirements-deploy.txt deploy/requirements-deploy.txt
 RUN pip install -r deploy/requirements-deploy.txt
