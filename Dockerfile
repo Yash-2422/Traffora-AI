@@ -1,6 +1,7 @@
 # Traffora-AI backend: FastAPI orchestrator + SUMO + the three agents, in one container.
-# NOT built or run by the author (no Docker in the development sandbox): build it once locally before relying on it.
-FROM python:3.10-slim
+# Python 3.12 because scikit-learn 1.9.1 (the version TrafficMind's models were saved with) needs Python >= 3.11.
+# First build attempt on 3.10 failed for exactly that reason; this version has not been built yet.
+FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
