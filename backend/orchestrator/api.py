@@ -105,7 +105,7 @@ def create_router(service: Optional[OrchestratorService] = None):
 
 def cors_origins() -> list:
     """Allowed browser origins: TRAFFORA_CORS_ORIGINS (comma separated), default the Vite dev server only."""
-    raw = os.environ.get("TRAFFORA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    raw = os.environ.get("TRAFFORA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,https://traffora-ai.vercel.app,https://traffora-d4dxpzvnx-triple-x2.vercel.app")
     return [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
 
 
