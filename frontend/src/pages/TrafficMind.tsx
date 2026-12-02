@@ -141,7 +141,7 @@ export function TrafficMind() {
                 )}
               </Panel>
 
-              <Panel title="Traffic metrics" subtitle="GET /analytics/traffic">
+              <Panel title="Traffic metrics">
                 <dl className="space-y-2 text-xs">
                   <Row label="Simulation time" value={clock(traffic?.simulation_time_s)} mono />
                   <Row label="Vehicles departed" value={int(traffic?.vehicles_departed)} mono />

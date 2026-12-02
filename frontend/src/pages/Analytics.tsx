@@ -130,7 +130,7 @@ export function Analytics() {
               />
             </Panel>
 
-            <Panel title="Simulation totals" subtitle="GET /metrics and /status">
+            <Panel title="Simulation totals">
               <dl className="space-y-2 text-xs">
                 <Row label="Simulation time" value={clock(metrics?.simulation_time_s ?? status?.simulation_time_s)} />
                 <Row label="Steps executed" value={int(metrics?.steps)} />

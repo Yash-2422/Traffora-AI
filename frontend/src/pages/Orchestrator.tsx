@@ -88,7 +88,10 @@ export function Orchestrator() {
                       </StatusPill>
                     </div>
                     <p className="mt-2 text-[11px] leading-snug text-slate-500">
-                      {agent.message || AGENT_DESCRIPTIONS[agent.agent] || EMPTY}
+                      {AGENT_DESCRIPTIONS[agent.agent] ??
+                        (String(agent.health).toUpperCase() === "READY"
+                          ? "Operating normally"
+                          : "Agent status unavailable")}
                     </p>
                     <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
                       <Field label="Available" value={agent.available ? "yes" : "no"} />
@@ -108,7 +111,6 @@ export function Orchestrator() {
           <div className="grid gap-4 xl:grid-cols-2">
             <Panel
               title="Latest decisions"
-              subtitle="GET /decisions/latest"
               actions={<StatusPill tone="info">{decisions.length}</StatusPill>}
             >
               {latest.length === 0 ? (
@@ -196,7 +198,6 @@ export function Orchestrator() {
 
           <Panel
             title="Event history"
-            subtitle="GET /events · newest first"
             actions={
               <div className="flex items-center gap-1.5">
                 <StatusPill tone="info">{events.length}</StatusPill>

@@ -19,7 +19,7 @@ export function TopBar({ title, subtitle, onMenu }: { title: string; subtitle?: 
         </button>
 
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
+          <h1 className="truncate border-l-4 border-brand pl-3 text-base font-bold tracking-tight text-slate-900 sm:text-lg">
             {title}
           </h1>
           {subtitle && <p className="truncate text-xs text-slate-500">{subtitle}</p>}

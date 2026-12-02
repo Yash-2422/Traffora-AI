@@ -8,7 +8,6 @@ import {
   Siren,
   Timer,
   Truck,
-  Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAppData } from "../context/AppDataContext";
@@ -96,7 +95,7 @@ export function Overview() {
 
           <div className="grid gap-4 xl:grid-cols-3">
             {/* Simulation status */}
-            <Panel title="Simulation status" subtitle="GET /status">
+            <Panel title="Simulation status">
               <dl className="space-y-2.5 text-sm">
                 <Row label="State">
                   <StatusPill tone={running ? "good" : "neutral"} dot>
@@ -134,25 +133,11 @@ export function Overview() {
                 </Row>
               </dl>
 
-              {status?.config && (
-                <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                    Active configuration
-                  </p>
-                  <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-slate-500">
-                    seed {String(status.config.seed ?? EMPTY)} · step{" "}
-                    {String(status.config.step_length ?? EMPTY)}s · end{" "}
-                    {String(status.config.end_time ?? EMPTY)}s · signal control{" "}
-                    {status.config.signal_control_enabled ? "on" : "off"}
-                  </p>
-                </div>
-              )}
             </Panel>
 
             {/* Agent availability */}
             <Panel
               title="Agent availability"
-              subtitle="GET /agents"
               actions={
                 <Link to="/orchestrator" className="text-[11px] font-medium text-accent hover:underline">
                   Details
@@ -179,7 +164,10 @@ export function Overview() {
                       </StatusPill>
                     </div>
                     <p className="mt-1 text-[11px] leading-snug text-slate-500">
-                      {agent.message || AGENT_DESCRIPTIONS[agent.agent] || "No status message"}
+                      {AGENT_DESCRIPTIONS[agent.agent] ??
+                        (String(agent.health).toUpperCase() === "READY"
+                          ? "Operating normally"
+                          : "Agent status unavailable")}
                     </p>
                     {isNumber(agent.latency_ms) && (
                       <p className="mt-1 font-mono text-[10px] text-slate-400">
@@ -195,7 +183,6 @@ export function Overview() {
             <div className="space-y-4">
               <Panel
                 title="Traffic snapshot"
-                subtitle="GET /city-state"
                 actions={
                   traffic ? (
                     <StatusPill tone={levelTone(traffic.congestion_level)}>
@@ -235,7 +222,6 @@ export function Overview() {
 
               <Panel
                 title="Emergency"
-                subtitle="GET /city-state · emergency_vehicles"
                 actions={
                   <StatusPill tone={emergencies.length ? "bad" : "neutral"} dot>
                     {emergencies.length} active
@@ -270,7 +256,6 @@ export function Overview() {
           {/* Latest decision */}
           <Panel
             title="Latest orchestrator decision"
-            subtitle="GET /decisions/latest"
             actions={
               <Link to="/orchestrator" className="text-[11px] font-medium text-accent hover:underline">
                 Full log
@@ -373,18 +358,6 @@ export function Overview() {
             />
           </div>
 
-          {metrics?.notes && metrics.notes.length > 0 && (
-            <Panel title="Backend notes" subtitle="SystemMetrics.notes">
-              <ul className="space-y-1 text-xs text-slate-500">
-                {metrics.notes.map((note, index) => (
-                  <li key={index} className="flex gap-2">
-                    <Users className="mt-0.5 h-3 w-3 shrink-0 text-slate-400" aria-hidden />
-                    {note}
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          )}
         </div>
       </AsyncSection>
     </div>

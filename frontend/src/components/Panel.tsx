@@ -25,7 +25,11 @@ export function Panel({
       {(title || actions) && (
         <header className="panel-header">
           <div className="min-w-0">
-            {title && <h2 className="panel-title truncate">{title}</h2>}
+            {title && (
+              <h2 className="panel-title truncate">
+                <span className="border-l-2 border-brand pl-2">{title}</span>
+              </h2>
+            )}
             {subtitle && <p className="panel-subtitle mt-0.5">{subtitle}</p>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}

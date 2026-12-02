@@ -11,8 +11,8 @@
 
 @layer components {
   .panel { @apply rounded-lg border border-line bg-white shadow-panel; }
-  .panel-header { @apply flex items-center justify-between gap-3 border-b border-line px-4 py-2.5; }
-  .panel-title { @apply text-sm font-semibold text-ink; }
+  .panel-header { @apply flex items-center justify-between gap-3 border-b border-line bg-slate-50/80 px-4 py-2.5; }
+  .panel-title { @apply text-sm font-semibold text-brand; }
   .panel-subtitle { @apply text-xs text-muted; }
   .stat-value { @apply text-xl font-semibold tabular-nums text-ink; }
   .stat-label { @apply text-xs font-medium text-muted; }
