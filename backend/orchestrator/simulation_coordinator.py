@@ -33,11 +33,28 @@ from .schemas import (
     SignalProgramInfo,
     ValidationOutcome,
     classify_phase_state,
+    VehicleSnapshot,
 )
 
 logger = logging.getLogger(__name__)
 
 _EMERGENCY_PREFIXES = ("amb_", "ambulance")      # same convention as GreenCorridor's config
+
+
+def _optional_vehicle_string(method: Callable[[str], Any], vehicle_id: str) -> Optional[str]:
+    try:
+        value = method(vehicle_id)
+        return str(value) if value is not None else None
+    except Exception:
+        return None
+
+
+def _optional_vehicle_number(method: Callable[[str], Any], vehicle_id: str) -> Optional[float]:
+    try:
+        value = method(vehicle_id)
+        return float(value) if value is not None else None
+    except Exception:
+        return None
 
 
 @dataclass
@@ -267,6 +284,43 @@ class SimulationCoordinator:
                 remaining_s=max(0.0, float(conn.trafficlight.getNextSwitch(tls_id)) - now), elapsed_s=elapsed)
         except Exception as exc:
             raise SimulationConnectionError(f"Could not read the live state of {tls_id}: {exc}") from exc
+
+    def vehicle_snapshot(self) -> List[VehicleSnapshot]:
+        """Read live vehicle positions and motion from the shared TraCI connection."""
+        try:
+            conn = self.connection
+            now = float(conn.simulation.getTime())
+            snapshots: List[VehicleSnapshot] = []
+            for vehicle_id in sorted(conn.vehicle.getIDList()):
+                try:
+                    x, y = conn.vehicle.getPosition(vehicle_id)
+                    route = list(conn.vehicle.getRoute(vehicle_id))
+                    snapshots.append(VehicleSnapshot(
+                        vehicle_id=str(vehicle_id),
+                        sim_time_s=now,
+                        x=float(x),
+                        y=float(y),
+                        angle_deg=float(conn.vehicle.getAngle(vehicle_id)),
+                        speed_mps=max(0.0, float(conn.vehicle.getSpeed(vehicle_id))),
+                        road_id=_optional_vehicle_string(conn.vehicle.getRoadID, vehicle_id),
+                        lane_id=_optional_vehicle_string(conn.vehicle.getLaneID, vehicle_id),
+                        lane_position_m=_optional_vehicle_number(conn.vehicle.getLanePosition, vehicle_id),
+                        distance_travelled_m=max(0.0, _optional_vehicle_number(
+                            conn.vehicle.getDistance, vehicle_id) or 0.0),
+                        waiting_time_s=max(0.0, _optional_vehicle_number(
+                            conn.vehicle.getWaitingTime, vehicle_id) or 0.0),
+                        vehicle_type=_optional_vehicle_string(conn.vehicle.getTypeID, vehicle_id),
+                        is_emergency=self.is_emergency_id(str(vehicle_id)),
+                        route_edges=route,
+                        route_index=_optional_vehicle_number(conn.vehicle.getRouteIndex, vehicle_id),
+                    ))
+                except Exception:
+                    # Vehicles can depart or arrive between TraCI calls. Skip only that vehicle.
+                    continue
+            return snapshots
+        except Exception as exc:
+            logger.debug("Vehicle snapshot unavailable: %s", exc)
+            return []
 
     def sample_traffic(self) -> TrafficSample:
         """Waiting time, halting vehicles and queue length straight from SUMO (same for every control mode)."""

@@ -156,6 +156,7 @@ class Orchestrator:
             out = adapter.poll(now)
             self._absorb(adapter.name, out, errors)
             self.state.update_agent_status(adapter.status)
+        self.state.update_vehicles(self.coordinator.vehicle_snapshot())
         self._sample_metrics(now)
         self._audit_greens(now)
 

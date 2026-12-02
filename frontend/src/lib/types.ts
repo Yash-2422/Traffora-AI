@@ -220,6 +220,25 @@ export interface CityState {
   simulation_running?: boolean;
   locked_junctions?: string[];
   signals?: Record<string, SignalSnapshot>;
+  vehicles?: VehicleSnapshot[];
+}
+
+export interface VehicleSnapshot {
+  vehicle_id: string;
+  sim_time_s: number;
+  x: number;
+  y: number;
+  angle_deg: number;
+  speed_mps: number;
+  road_id?: string | null;
+  lane_id?: string | null;
+  lane_position_m?: number | null;
+  distance_travelled_m: number;
+  waiting_time_s: number;
+  vehicle_type?: string | null;
+  is_emergency: boolean;
+  route_edges: string[];
+  route_index?: number | null;
 }
 
 export interface SignalSnapshot {
@@ -365,6 +384,7 @@ export interface NetworkData {
   junctions: NetworkJunction[];
   tlsJunctions: string[];
   edges: Record<string, [number, number][]>;
+  edgeLaneCounts?: Record<string, number>;
   parkingZones: NetworkZone[];
   edgeEnds?: Record<string, [string, string]>;
   tlsLinks?: Record<string, { index: number; from_edge: string; to_edge: string; approach: "N" | "E" | "S" | "W" }[]>;

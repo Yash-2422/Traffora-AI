@@ -153,7 +153,8 @@ def city_state(city: CityState, latest: Optional[OrchestratorDecision], signals:
             "traffic": traffic(city.traffic), "emergency_vehicles": [emergency(e) for e in city.emergencies],
             "parking": parking(city.parking), "agents": [agent(a) for a in city.agents.values()],
             "latest_decision": decision(latest, _zone_map(city)) if latest else None,
-            "locked_junctions": city.locked_junctions, "signals": signals or {}}
+            "locked_junctions": city.locked_junctions, "signals": signals or {},
+            "vehicles": [v.model_dump(mode="json") for v in city.vehicles]}
 
 
 def applied_without_valid_validation(decisions: List[OrchestratorDecision]) -> int:

@@ -21,6 +21,7 @@ from .schemas import (
     OrchestratorDecision,
     ParkingState,
     TrafficState,
+    VehicleSnapshot,
 )
 
 
@@ -36,6 +37,7 @@ class SharedState:
         self._emergencies: Dict[str, EmergencyEvent] = {}
         self._agents: Dict[str, AgentStatus] = {}
         self._locked: List[str] = []
+        self._vehicles: List[VehicleSnapshot] = []
         self._decisions: Deque[OrchestratorDecision] = deque(maxlen=decision_history)
 
     # ----------------------------- writers ----------------------------- #
@@ -68,6 +70,10 @@ class SharedState:
         with self._lock:
             self._locked = list(junctions)
 
+    def update_vehicles(self, vehicles: List[VehicleSnapshot]) -> None:
+        with self._lock:
+            self._vehicles = [vehicle.model_copy(deep=True) for vehicle in vehicles]
+
     def record_decision(self, decision: OrchestratorDecision) -> None:
         with self._lock:
             self._decisions.append(decision.model_copy(deep=True))
@@ -81,6 +87,7 @@ class SharedState:
             self._emergencies.clear()
             self._agents.clear()
             self._locked = []
+            self._vehicles.clear()
             self._decisions.clear()
 
     # ----------------------------- readers ----------------------------- #
@@ -96,6 +103,7 @@ class SharedState:
                 agents={k: v.model_copy(deep=True) for k, v in self._agents.items()},
                 locked_junctions=list(self._locked),
                 last_decision_id=self._decisions[-1].decision_id if self._decisions else None,
+                vehicles=[vehicle.model_copy(deep=True) for vehicle in self._vehicles],
             )
 
     def agent_status(self, agent: AgentName) -> Optional[AgentStatus]:

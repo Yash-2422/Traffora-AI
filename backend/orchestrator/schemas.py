@@ -298,6 +298,26 @@ class ParkingState(_Model):
         return next((z for z in self.zones if z.zone_id == zone_id), None)
 
 
+class VehicleSnapshot(_Model):
+    """Live vehicle position and motion reported by TraCI."""
+
+    vehicle_id: str
+    sim_time_s: float = Field(ge=0)
+    x: float
+    y: float
+    angle_deg: float
+    speed_mps: float = Field(ge=0)
+    road_id: Optional[str] = None
+    lane_id: Optional[str] = None
+    lane_position_m: Optional[float] = Field(default=None, ge=0)
+    distance_travelled_m: float = Field(default=0.0, ge=0)
+    waiting_time_s: float = Field(default=0.0, ge=0)
+    vehicle_type: Optional[str] = None
+    is_emergency: bool = False
+    route_edges: List[str] = Field(default_factory=list)
+    route_index: Optional[int] = Field(default=None, ge=0)
+
+
 class CityState(_Model):
     """The orchestrator's single shared picture of the city."""
 
@@ -310,6 +330,7 @@ class CityState(_Model):
     agents: Dict[str, AgentStatus] = Field(default_factory=dict)
     locked_junctions: List[str] = Field(default_factory=list)     # under emergency priority
     last_decision_id: Optional[str] = None
+    vehicles: List[VehicleSnapshot] = Field(default_factory=list)
 
     @property
     def active_emergencies(self) -> List[EmergencyEvent]:

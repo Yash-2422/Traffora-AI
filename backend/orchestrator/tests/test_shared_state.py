@@ -1,7 +1,7 @@
 import threading
 
 from backend.orchestrator.schemas import (AgentHealth, AgentName, AgentStatus, EmergencyEvent, EmergencyPhase,
-                                          OrchestratorDecision, ParkingState, TrafficState)
+                                          OrchestratorDecision, ParkingState, TrafficState, VehicleSnapshot)
 from backend.orchestrator.shared_state import SharedState
 
 
@@ -28,6 +28,25 @@ def test_readers_get_copies_not_live_objects():
     c = s.city_state()
     c.traffic.total_vehicles = 999
     assert s.city_state().traffic.total_vehicles == 3
+
+
+def test_vehicle_snapshots_are_stored_and_copied():
+    s = SharedState()
+    s.update_vehicles([VehicleSnapshot(
+        vehicle_id="car_1",
+        sim_time_s=12,
+        x=250,
+        y=500,
+        angle_deg=90,
+        speed_mps=8,
+        road_id="A1A2",
+        is_emergency=False,
+    )])
+    city = s.city_state()
+    assert len(city.vehicles) == 1
+    assert city.vehicles[0].vehicle_id == "car_1"
+    city.vehicles[0].speed_mps = 99
+    assert s.city_state().vehicles[0].speed_mps == 8
 
 
 def test_arrived_vehicle_is_not_an_active_emergency():

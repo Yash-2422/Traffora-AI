@@ -25,6 +25,7 @@ def main() -> None:
         "junctions": [{"id": j["id"], "x": j["x"], "y": j["y"], "type": j["type"]} for j in n["junctions"]],
         "tlsJunctions": sorted(j["id"] for j in n["junctions"] if j["traffic_light"]),
         "edges": {e["id"]: e["shape"] for e in n["edges"]},
+        "edgeLaneCounts": {e["id"]: e["lanes"] for e in n["edges"]},
         "edgeEnds": {e["id"]: [e["from"], e["to"]] for e in n["edges"]},
         "tlsLinks": n["tls_links"],
         "parkingZones": [{"zone_id": z["zone_id"], "name": z["name"], "capacity": z["capacity"], "x": z["x"], "y": z["y"],
