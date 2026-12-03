@@ -10,6 +10,7 @@ import { StatusPill, levelTone } from "../components/StatusPill";
 import { EmptyBlock } from "../components/AsyncState";
 import { LiveVehicleLayer } from "../components/LiveVehicleLayer";
 import { RoadNetworkLayer } from "../components/RoadNetworkLayer";
+import { EmergencyCommandPanel } from "../components/EmergencyCommandPanel";
 import { activeEmergencyVehicles } from "../lib/derive";
 import { EMPTY, int, isNumber, num, pct, titleCase } from "../lib/format";
 
@@ -42,7 +43,7 @@ function FitBounds() {
 }
 
 export function CityMap() {
-  const { cityState, parking, loading, refreshing, error, lastUpdated } = useAppData();
+  const { cityState, parking, decisions, loading, refreshing, error, lastUpdated } = useAppData();
   const [showEdges, setShowEdges] = useState(true);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
 
@@ -55,6 +56,16 @@ export function CityMap() {
   const emergencies = cityState?.emergency_vehicles ?? [];
   const liveVehicles = cityState?.simulation_running ? cityState.vehicles ?? [] : [];
   const activeEmergencies = activeEmergencyVehicles(emergencies, Boolean(cityState?.simulation_running));
+  const activeEmergency = activeEmergencies[0] ?? null;
+  const activeEmergencySnapshot = activeEmergency
+    ? liveVehicles.find((vehicle) => vehicle.vehicle_id === activeEmergency.vehicle_id) ?? null
+    : null;
+  const latestEmergencyDecision = activeEmergency
+    ? decisions.find((decision) => decision.signal_actions.some(
+        (action) => action.emergency_vehicle_id === activeEmergency.vehicle_id
+      )) ?? null
+    : null;
+  const emergencyVehicleIds = activeEmergencies.map((vehicle) => vehicle.vehicle_id);
   const edgeLevels = traffic?.edge_levels ?? {};
   const zones = parking?.parking?.zones ?? cityState?.parking?.zones ?? [];
   const roadVehicleCounts = useMemo(() => {
@@ -74,13 +85,24 @@ export function CityMap() {
 
   const emergencyRoutes = activeEmergencies
     .map((vehicle) => {
-      const points = vehicle.route
+      const route = liveVehicles.find((snapshot) => snapshot.vehicle_id === vehicle.vehicle_id)?.route_edges ?? [];
+      const points = route
         .map((edgeId) => network.edges[edgeId])
         .filter((shape): shape is [number, number][] => Array.isArray(shape));
       const flat = points.flat().map(([x, y]) => [y, x] as [number, number]);
-      return { vehicle, points: flat };
+      return { vehicle, route, points: flat };
     })
     .filter((entry) => entry.points.length >= 2);
+  const nextEmergencyIntersections = activeEmergencies.flatMap((vehicle) => {
+    const tlsId = vehicle.upcoming_tls?.[0] ?? vehicle.current_tls ?? vehicle.tls_id;
+    const junction = tlsId ? network.junctions.find((item) => item.id === tlsId) : undefined;
+    return junction ? [{
+      vehicle,
+      junction,
+      label: vehicle.upcoming_tls?.[0] ? "Next upcoming intersection"
+        : vehicle.current_tls ? "Current intersection" : "Target intersection",
+    }] : [];
+  });
 
   const congestedCount = traffic?.congested_junctions.length ?? 0;
 
@@ -136,13 +158,13 @@ export function CityMap() {
             />
 
             {/* Emergency routes (real edge IDs from the backend) */}
-            {emergencyRoutes.map(({ vehicle, points }) => (
+            {emergencyRoutes.map(({ vehicle, route, points }) => (
               <Polyline
-                key={`route-${vehicle.event_id}`}
+                key={`route-${vehicle.vehicle_id}`}
                 positions={points}
                 pathOptions={{ color: "#DC2626", weight: 4, opacity: 0.85, dashArray: "8 6" }}
               >
-                <Tooltip sticky>{vehicle.vehicle_id} route ({vehicle.route.length} edges)</Tooltip>
+                <Tooltip sticky>{vehicle.vehicle_id} SUMO route ({route.length} edges)</Tooltip>
               </Polyline>
             ))}
 
@@ -189,6 +211,28 @@ export function CityMap() {
                 </CircleMarker>
               );
             })}
+
+            {nextEmergencyIntersections.map(({ vehicle, junction, label }) => (
+              <CircleMarker
+                key={`emergency-next-${vehicle.vehicle_id}-${junction.id}`}
+                center={[junction.y, junction.x]}
+                radius={11}
+                pathOptions={{
+                  color: "#DC2626",
+                  fillColor: "#FEE2E2",
+                  fillOpacity: 0.32,
+                  weight: 3,
+                  dashArray: "4 3",
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -8]}>
+                  {vehicle.vehicle_id} · {label} {junction.id}
+                  {vehicle.upcoming_eta_s?.[junction.id] != null
+                    ? ` · ETA ${vehicle.upcoming_eta_s[junction.id].toFixed(1)} s`
+                    : ""}
+                </Tooltip>
+              </CircleMarker>
+            ))}
 
             {/* Parking zones: coordinates from the orchestrator's zones.json */}
             {network.parkingZones.map((zone) => {
@@ -242,6 +286,7 @@ export function CityMap() {
               vehicles={liveVehicles}
               selectedVehicleId={selectedVehicleId}
               onSelect={setSelectedVehicleId}
+              emergencyVehicleIds={emergencyVehicleIds}
             />
 
           </MapContainer>
@@ -270,6 +315,12 @@ export function CityMap() {
       </Panel>
 
       <div className="space-y-4">
+        <EmergencyCommandPanel
+          vehicle={activeEmergency}
+          snapshot={activeEmergencySnapshot}
+          decision={latestEmergencyDecision}
+        />
+
         <Panel
           title="Live vehicles"
           subtitle={`${cityState ? `SUMO / TraCI · sim t=${num(cityState.timestamp_s, 0)} s` : "Waiting for a SUMO snapshot"} · ${cityState?.simulation_running ? "running" : "stopped"}${refreshing ? " · refreshing" : ""}`}

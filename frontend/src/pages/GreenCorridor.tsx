@@ -2,11 +2,12 @@ import { Ambulance, Clock, Route, ShieldCheck, Siren, Timer } from "lucide-react
 import { useAppData } from "../context/AppDataContext";
 import { Panel } from "../components/Panel";
 import { StatCard } from "../components/StatCard";
-import { StatusPill, eventStatusTone } from "../components/StatusPill";
+import { StatusPill } from "../components/StatusPill";
 import { AsyncSection, EmptyBlock } from "../components/AsyncState";
 import { EmergencyCenter } from "../components/EmergencyCenter";
+import { EmergencyEventTimeline } from "../components/EmergencyEventTimeline";
 import { actionStage, activeEmergencyVehicles } from "../lib/derive";
-import { EMPTY, clock, duration, int, isNumber, metres, priorityLabel, timeOfDay, titleCase } from "../lib/format";
+import { EMPTY, clock, duration, int, isNumber, metres, priorityLabel, titleCase } from "../lib/format";
 
 export function GreenCorridor() {
   const { emergency, cityState, status, decisions, metrics, loading, error, refresh } = useAppData();
@@ -91,7 +92,7 @@ export function GreenCorridor() {
               <div className="grid gap-3 lg:grid-cols-2">
                 {vehicles.map((vehicle) => (
                   <article
-                    key={`${vehicle.event_id}-${vehicle.vehicle_id}`}
+                    key={vehicle.vehicle_id}
                     className="rounded-lg border border-slate-200 bg-slate-50 p-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -130,9 +131,23 @@ export function GreenCorridor() {
             )}
           </Panel>
 
-          <EmergencyCenter vehicles={vehicles} events={events} decisions={decisions} signals={cityState?.signals} metrics={metrics} />
+          <EmergencyCenter
+            vehicles={vehicles}
+            events={events}
+            decisions={decisions}
+            signals={cityState?.signals}
+            signalHistory={cityState?.signal_history ?? []}
+            metrics={metrics}
+          />
 
-          <div className="grid gap-4 xl:grid-cols-2">
+          <EmergencyEventTimeline
+            vehicles={vehicles}
+            events={events}
+            decisions={decisions}
+            signalHistory={cityState?.signal_history ?? []}
+          />
+
+          <div className="grid gap-4">
             <Panel
               title="Priority requests & approvals"
               subtitle="EMERGENCY_PRIORITY decisions"
@@ -181,44 +196,6 @@ export function GreenCorridor() {
                       )}
                     </div>
                   ))}
-                </div>
-              )}
-            </Panel>
-
-            <Panel
-              title="Emergency event history"
-              subtitle="Emergency events from GET /emergency"
-              actions={<StatusPill tone="info">{events.length}</StatusPill>}
-            >
-              {events.length === 0 ? (
-                <EmptyBlock title="No emergency events recorded" />
-              ) : (
-                <div className="max-h-96 overflow-y-auto">
-                  <table className="w-full border-collapse text-left">
-                    <thead className="table-head">
-                      <tr>
-                        <th className="px-3 py-2">Type</th>
-                        <th className="px-3 py-2">Status</th>
-                        <th className="px-3 py-2">Sim time</th>
-                        <th className="px-3 py-2">Created</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {events.map((event) => (
-                        <tr key={event.event_id}>
-                          <td className="table-cell">
-                            <span className="font-mono text-[11px] text-slate-800">{event.event_type}</span>
-                            <span className="ml-1 text-[10px] text-slate-500">{priorityLabel(event.priority)}</span>
-                          </td>
-                          <td className="table-cell">
-                            <StatusPill tone={eventStatusTone(event.status)}>{titleCase(event.status)}</StatusPill>
-                          </td>
-                          <td className="table-cell font-mono text-xs">{clock(event.timestamp_s)}</td>
-                          <td className="table-cell font-mono text-xs text-slate-500">{timeOfDay(event.created_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 </div>
               )}
             </Panel>

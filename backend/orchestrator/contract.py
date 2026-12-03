@@ -151,12 +151,14 @@ def _zone_map(city: CityState) -> Dict[str, Any]:
     return {z.zone_id: z for z in city.parking.zones} if city.parking else {}
 
 
-def city_state(city: CityState, latest: Optional[OrchestratorDecision], signals: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def city_state(city: CityState, latest: Optional[OrchestratorDecision], signals: Optional[Dict[str, Any]] = None,
+               signal_history: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     return {"timestamp_s": city.sim_time_s, "simulation_running": city.simulation_running,
             "traffic": traffic(city.traffic), "emergency_vehicles": [emergency(e) for e in city.emergencies],
             "parking": parking(city.parking), "agents": [agent(a) for a in city.agents.values()],
             "latest_decision": decision(latest, _zone_map(city)) if latest else None,
             "locked_junctions": city.locked_junctions, "signals": signals or {},
+            "signal_history": signal_history or [],
             "vehicles": [v.model_dump(mode="json") for v in city.vehicles]}
 
 

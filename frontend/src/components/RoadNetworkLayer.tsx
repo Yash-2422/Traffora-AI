@@ -126,7 +126,8 @@ export function RoadNetworkLayer({
 
     for (const [tlsId, links] of Object.entries(network.tlsLinks ?? {})) {
       const snapshot = signals[tlsId];
-      if (!snapshot?.state) continue;
+      const state = snapshot?.state;
+      if (!snapshot || !state) continue;
       const byApproach = new Map<string, typeof links>();
       for (const link of links) {
         const group = byApproach.get(link.approach) ?? [];
@@ -139,7 +140,7 @@ export function RoadNetworkLayer({
         const point = pointBeforeEnd(shape ?? [], 7);
         if (!point) continue;
         const codes = approachLinks
-          .map((link) => snapshot.state[link.index])
+          .map((link) => state[link.index])
           .filter((code): code is string => code !== undefined);
         const colors = codes.map(lightColor);
         const color = colors.includes("green")

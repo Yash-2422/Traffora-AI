@@ -48,6 +48,8 @@ from .simulation_coordinator import SimulationCoordinator
 
 logger = logging.getLogger(__name__)
 
+_SIGNAL_HISTORY_LIMIT = 10_000
+
 
 @dataclass
 class StepResult:
@@ -89,6 +91,7 @@ class Orchestrator:
         self.green_audit = GreenAudit()
         self.vehicles_departed = 0
         self.signal_snapshot: Dict[str, Any] = {}      # replaced atomically each step; safe to read from the API thread
+        self.signal_history: List[Dict[str, Any]] = []
         self.agent_outputs: Dict[str, Dict[str, Any]] = {}   # latest raw agent outputs (analytics endpoints)
         self.events.register_handler(EventType.SIGNAL_PRIORITY_REQUEST, self._on_priority_request)
 
@@ -98,6 +101,8 @@ class Orchestrator:
     def initialize(self) -> Dict[str, Any]:
         """Start the shared simulation, initialise the agents (failures are contained)."""
         self.coordinator.start()
+        self.signal_snapshot = {}
+        self.signal_history = []
         ctx = AgentContext(self.coordinator, self.config)
         self.registry.initialize_all(ctx)
         for name, st in self.registry.statuses().items():
@@ -195,18 +200,29 @@ class Orchestrator:
         try:
             locked = set(self.state.city_state().locked_junctions)
             snap: Dict[str, Any] = {}
+            transitions: List[Dict[str, Any]] = []
             for tls in self.coordinator.connection.trafficlight.getIDList():
                 live = self.coordinator.live_state(tls)
                 program = self.coordinator.program_info(tls)
                 kind = program.phases[live.phase_index].kind
                 self.green_audit.observe(now, tls, live.phase_index, live.elapsed_s or 0.0, kind, tls in locked)
-                snap[tls] = {"tls_id": tls, "sim_time_s": now, "phase_index": live.phase_index, "phase_kind": kind,
-                             "remaining_s": live.remaining_s, "elapsed_s": live.elapsed_s,
-                             "state": self.coordinator.signal_state_string(tls),
-                             "emergency_locked": tls in locked,
-                             "links": self.coordinator.signal_links(tls),
-                             "program": [p.model_dump(mode="json") for p in program.phases]}
+                state = self.coordinator.signal_state_string(tls)
+                item = {"tls_id": tls, "sim_time_s": now, "phase_index": live.phase_index, "phase_kind": kind,
+                        "remaining_s": live.remaining_s, "elapsed_s": live.elapsed_s,
+                        "state": state, "emergency_locked": tls in locked,
+                        "links": self.coordinator.signal_links(tls),
+                        "program": [p.model_dump(mode="json") for p in program.phases]}
+                snap[tls] = item
+                previous = self.signal_snapshot.get(tls)
+                if (previous is None or previous["phase_index"] != live.phase_index
+                        or previous["state"] != state or previous["emergency_locked"] != (tls in locked)):
+                    transitions.append({
+                        "tls_id": tls, "sim_time_s": now, "phase_index": live.phase_index,
+                        "phase_kind": kind, "state": state, "emergency_locked": tls in locked,
+                    })
             self.signal_snapshot = snap
+            if transitions:
+                self.signal_history = (self.signal_history + transitions)[-_SIGNAL_HISTORY_LIMIT:]
         except Exception:                                   # an audit must never disturb the run
             logger.debug("green audit skipped at t=%s", now, exc_info=True)
 

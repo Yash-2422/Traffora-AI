@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import networkJson from "../data/network.json";
-import type { EmergencyVehicle, NetworkData, OrchestratorDecision, OrchestratorEvent, SignalSnapshot, SystemMetrics } from "../lib/types";
+import type {
+  EmergencyVehicle, NetworkData, OrchestratorDecision, OrchestratorEvent, SignalSnapshot,
+  SignalTransitionSnapshot, SystemMetrics,
+} from "../lib/types";
 import { actionStage, allActions, approachesFor, preemptionStages, safetyCounts, STAGE_LABEL } from "../lib/derive";
 import { Panel } from "./Panel";
 import { StatusPill } from "./StatusPill";
@@ -17,11 +20,12 @@ interface Props {
   events: OrchestratorEvent[];
   decisions: OrchestratorDecision[];
   signals: Record<string, SignalSnapshot> | undefined;
+  signalHistory: SignalTransitionSnapshot[];
   metrics: SystemMetrics | null;
 }
 
 /** Route progress, preemption stages, live intersection and safety counters for the active emergency vehicle. */
-export function EmergencyCenter({ vehicles, events, decisions, signals, metrics }: Props) {
+export function EmergencyCenter({ vehicles, events, decisions, signals, signalHistory, metrics }: Props) {
   // Prefer a vehicle that is still driving; otherwise review the most recent one that has arrived.
   const isDone = (v: EmergencyVehicle) => ["ARRIVED", "CLEARED"].includes(v.status.toUpperCase());
   const vehicle = vehicles.find((v) => !isDone(v)) ?? vehicles[vehicles.length - 1];
@@ -46,7 +50,9 @@ export function EmergencyCenter({ vehicles, events, decisions, signals, metrics 
 
   // For a finished journey the current signal state is not the state during the pass, so the diagram stays conceptual.
   const approaches = vehicle && tls && !finished ? approachesFor(tls, signals?.[tls], network, vehicle) : null;
-  const stages = vehicle && tls ? preemptionStages(vehicle, tls, events, decisions, signals?.[tls], approaches) : [];
+  const stages = vehicle && tls
+    ? preemptionStages(vehicle, tls, events, decisions, signals?.[tls], approaches, signalHistory)
+    : [];
 
   return (
     <div className="space-y-4">

@@ -107,7 +107,8 @@ class OrchestratorService:
 
     def get_city_state(self) -> Dict[str, Any]:
         o = self._o()
-        return contract.city_state(o.get_city_state(), o.state.latest_decision(), dict(o.signal_snapshot))
+        return contract.city_state(
+            o.get_city_state(), o.state.latest_decision(), dict(o.signal_snapshot), list(o.signal_history))
 
     def get_agent_status(self, agent: Optional[str] = None) -> Any:
         agents = self._o().get_city_state().agents

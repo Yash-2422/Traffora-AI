@@ -9,10 +9,11 @@ interface Props {
   vehicles: VehicleSnapshot[];
   onSelect: (vehicleId: string) => void;
   selectedVehicleId: string | null;
+  emergencyVehicleIds?: string[];
 }
 
-function vehicleKind(vehicle: VehicleSnapshot): VehicleKind {
-  if (vehicle.is_emergency || vehicle.vehicle_class === "emergency") return "emergency";
+function vehicleKind(vehicle: VehicleSnapshot, emergency: boolean): VehicleKind {
+  if (emergency || vehicle.is_emergency || vehicle.vehicle_class === "emergency") return "emergency";
   const type = `${vehicle.vehicle_type ?? ""} ${vehicle.vehicle_class ?? ""}`.toLowerCase();
   if (type.includes("bus")) return "bus";
   if (type.includes("truck") || type.includes("trailer") || type.includes("delivery")) return "truck";
@@ -42,6 +43,7 @@ function vehicleIcon(kind: VehicleKind, selected: boolean): L.DivIcon {
 
 interface VehicleMarkerProps {
   vehicle: VehicleSnapshot;
+  emergency: boolean;
   selected: boolean;
   register: (vehicleId: string, marker: L.Marker | null) => void;
   onSelect: (vehicleId: string) => void;
@@ -49,6 +51,7 @@ interface VehicleMarkerProps {
 
 const VehicleMarker = memo(function VehicleMarker({
   vehicle,
+  emergency,
   selected,
   register,
   onSelect,
@@ -57,7 +60,7 @@ const VehicleMarker = memo(function VehicleMarker({
   const markerRef = useCallback((marker: L.Marker | null) => {
     register(vehicle.vehicle_id, marker);
   }, [register, vehicle.vehicle_id]);
-  const kind = vehicleKind(vehicle);
+  const kind = vehicleKind(vehicle, emergency);
   const icon = useMemo(() => vehicleIcon(kind, selected), [kind, selected]);
 
   return (
@@ -76,7 +79,8 @@ const VehicleMarker = memo(function VehicleMarker({
   );
 });
 
-export function LiveVehicleLayer({ vehicles, onSelect, selectedVehicleId }: Props) {
+export function LiveVehicleLayer({ vehicles, onSelect, selectedVehicleId, emergencyVehicleIds = [] }: Props) {
+  const emergencyIds = useMemo(() => new Set(emergencyVehicleIds), [emergencyVehicleIds]);
   const markers = useRef(new Map<string, L.Marker>());
   const angles = useRef(new Map<string, number>());
   const simTimes = useRef(new Map<string, number>());
@@ -145,6 +149,7 @@ export function LiveVehicleLayer({ vehicles, onSelect, selectedVehicleId }: Prop
         <VehicleMarker
           key={vehicle.vehicle_id}
           vehicle={vehicle}
+          emergency={emergencyIds.has(vehicle.vehicle_id)}
           selected={vehicle.vehicle_id === selectedVehicleId}
           register={register}
           onSelect={onSelect}

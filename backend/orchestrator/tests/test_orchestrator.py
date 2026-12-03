@@ -13,6 +13,7 @@ import pytest
 from backend.orchestrator.adapters import GreenCorridorAdapter, ParkSenseAdapter, TrafficMindAdapter
 from backend.orchestrator.agent_registry import AgentRegistry
 from backend.orchestrator.config import OrchestratorConfig
+from backend.orchestrator.contract import city_state as dashboard_city_state
 from backend.orchestrator.exceptions import SimulationNotRunningError
 from backend.orchestrator.orchestrator import Orchestrator
 from backend.orchestrator.schemas import (AgentHealth, ControlMode, DecisionStatus, EmergencyPhase, EventType)
@@ -86,6 +87,35 @@ def run(orch, steps):
 def test_run_step_requires_initialize():
     with pytest.raises(SimulationNotRunningError):
         Orchestrator(OrchestratorConfig(), coordinator=SimulationCoordinator(sim_factory=lambda s: FakeWorld())).run_step()
+
+
+def test_signal_history_records_observed_phase_transitions_only():
+    world = FakeWorld()
+    cfg = OrchestratorConfig()
+    orchestrator = Orchestrator(
+        cfg,
+        coordinator=SimulationCoordinator(cfg.simulation, lambda settings: world),
+        registry=AgentRegistry(),
+    )
+    orchestrator.initialize()
+
+    orchestrator._audit_greens(0.0)
+    initial_count = len(orchestrator.signal_history)
+    assert initial_count > 0
+    assert any(item["tls_id"] == "A1" and item["phase_kind"] == "green"
+               for item in orchestrator.signal_history)
+
+    orchestrator._audit_greens(0.0)
+    assert len(orchestrator.signal_history) == initial_count
+
+    world.phase["A1"] = 1
+    orchestrator._audit_greens(1.0)
+    a1_history = [item for item in orchestrator.signal_history if item["tls_id"] == "A1"]
+    assert [(item["phase_index"], item["phase_kind"]) for item in a1_history] == [
+        (0, "green"), (1, "yellow")]
+    dashboard_state = dashboard_city_state(
+        orchestrator.state.city_state(), None, orchestrator.signal_snapshot, orchestrator.signal_history)
+    assert dashboard_state["signal_history"] == orchestrator.signal_history
 
 
 def test_all_three_agents_coordinate_end_to_end():

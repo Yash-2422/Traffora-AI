@@ -223,6 +223,7 @@ export interface CityState {
   simulation_running?: boolean;
   locked_junctions?: string[];
   signals?: Record<string, SignalSnapshot>;
+  signal_history?: SignalTransitionSnapshot[];
   vehicles?: VehicleSnapshot[];
 }
 
@@ -249,10 +250,19 @@ export interface SignalSnapshot {
   phase_index: number;
   phase_kind: "green" | "yellow" | "all_red";
   remaining_s: number;
-  state: string;
+  state: string | null;
   sim_time_s: number;
   emergency_locked: boolean;
-  program: { index: number; kind: string; duration_s: number }[];
+  program: { index: number; kind: string; duration_s: number; state: string }[];
+}
+
+export interface SignalTransitionSnapshot {
+  tls_id: string;
+  sim_time_s: number;
+  phase_index: number;
+  phase_kind: "green" | "yellow" | "all_red";
+  state: string | null;
+  emergency_locked: boolean;
 }
 
 /* ----------------------------------------------------------------- metrics */
