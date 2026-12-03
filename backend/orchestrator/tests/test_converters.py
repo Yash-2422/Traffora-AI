@@ -18,6 +18,9 @@ def test_traffic_state_from_real_trafficmind_outputs(tm):
     s = cv.traffic_state_from_agent(tm.status, tm.congestion, tm.prediction)
     assert len(s.junctions) == 9 and s.forecast_method == "ml" and s.congested_junctions
     assert s.edge_junction and s.junction("A1").level == "HIGH" and s.junction("A1").phase_remaining_s is not None
+    assert s.edge_levels["A0A1"] == "LOW"
+    assert s.edge_density_veh_per_km["A0A1"] == 16.978
+    assert s.edge_occupancy_pct["A0A1"] == 8.489
 
 
 def test_persistence_forecast_is_not_treated_as_a_prediction(tm):

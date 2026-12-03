@@ -22,10 +22,13 @@ def main() -> None:
     out = {
         "source": str(svc.config.simulation.resolved_sumocfg().relative_to(ROOT)).replace("\\", "/"),
         "bounds": {"minX": b["min_x"], "maxX": b["max_x"], "minY": b["min_y"], "maxY": b["max_y"]},
-        "junctions": [{"id": j["id"], "x": j["x"], "y": j["y"], "type": j["type"]} for j in n["junctions"]],
+        "junctions": [{"id": j["id"], "x": j["x"], "y": j["y"], "type": j["type"], "shape": j["shape"]}
+                      for j in n["junctions"]],
         "tlsJunctions": sorted(j["id"] for j in n["junctions"] if j["traffic_light"]),
         "edges": {e["id"]: e["shape"] for e in n["edges"]},
         "edgeLaneCounts": {e["id"]: e["lanes"] for e in n["edges"]},
+        "lanes": n["lane_geometry"],
+        "connections": n["connections"],
         "edgeEnds": {e["id"]: [e["from"], e["to"]] for e in n["edges"]},
         "tlsLinks": n["tls_links"],
         "parkingZones": [{"zone_id": z["zone_id"], "name": z["name"], "capacity": z["capacity"], "x": z["x"], "y": z["y"],

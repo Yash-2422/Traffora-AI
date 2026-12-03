@@ -58,6 +58,9 @@ export interface TrafficState {
   forecast_method?: string | null;
   forecast_horizon_s?: number | null;
   junctions?: JunctionTraffic[];
+  edge_levels?: Record<string, string>;
+  edge_density_veh_per_km?: Record<string, number>;
+  edge_occupancy_pct?: Record<string, number>;
 }
 
 export interface JunctionTraffic {
@@ -236,6 +239,7 @@ export interface VehicleSnapshot {
   distance_travelled_m: number;
   waiting_time_s: number;
   vehicle_type?: string | null;
+  vehicle_class?: string | null;
   is_emergency: boolean;
   route_edges: string[];
   route_index?: number | null;
@@ -368,6 +372,32 @@ export interface NetworkJunction {
   x: number;
   y: number;
   type: string;
+  shape?: [number, number][];
+}
+
+export interface NetworkLane {
+  id: string;
+  edge_id: string;
+  index: number;
+  width_m: number;
+  length_m?: number | null;
+  speed_mps?: number | null;
+  shape: [number, number][];
+  internal: boolean;
+}
+
+export interface NetworkConnection {
+  id: string;
+  from_edge: string;
+  to_edge: string;
+  from_lane: number;
+  to_lane: number;
+  via_lane: string;
+  shape: [number, number][];
+  width_m: number;
+  tls_id?: string | null;
+  link_index?: number | null;
+  direction?: string | null;
 }
 
 export interface NetworkZone {
@@ -384,6 +414,8 @@ export interface NetworkData {
   junctions: NetworkJunction[];
   tlsJunctions: string[];
   edges: Record<string, [number, number][]>;
+  lanes?: NetworkLane[];
+  connections?: NetworkConnection[];
   edgeLaneCounts?: Record<string, number>;
   parkingZones: NetworkZone[];
   edgeEnds?: Record<string, [string, string]>;

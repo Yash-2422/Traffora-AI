@@ -21,17 +21,53 @@ def _shape(text: Optional[str]) -> List[List[float]]:
 def load_network(net_file: Path, zones_file: Optional[Path] = None) -> Dict[str, Any]:
     root = ET.parse(net_file).getroot()
     junctions = [{"id": j.get("id"), "x": float(j.get("x")), "y": float(j.get("y")), "type": j.get("type"),
-                  "traffic_light": j.get("type") == "traffic_light"}
+                  "shape": _shape(j.get("shape")), "traffic_light": j.get("type") == "traffic_light"}
                  for j in root.findall("junction") if not (j.get("id") or "").startswith(":") and j.get("type") != "internal"]
     edges = []
+    lane_geometry = []
+    lane_by_id: Dict[str, Dict[str, Any]] = {}
     for e in root.findall("edge"):
-        if e.get("function") == "internal":
-            continue
         lanes = e.findall("lane")
+        internal = e.get("function") == "internal"
+        for lane in lanes:
+            item = {
+                "id": lane.get("id"),
+                "edge_id": e.get("id"),
+                "index": int(lane.get("index", "0")),
+                "width_m": float(lane.get("width", "3.2")),
+                "length_m": float(lane.get("length")) if lane.get("length") else None,
+                "speed_mps": float(lane.get("speed")) if lane.get("speed") else None,
+                "shape": _shape(lane.get("shape")),
+                "internal": internal,
+            }
+            lane_geometry.append(item)
+            if item["id"]:
+                lane_by_id[item["id"]] = item
+        if internal:
+            continue
         shape = _shape(lanes[0].get("shape")) if lanes else []
         edges.append({"id": e.get("id"), "from": e.get("from"), "to": e.get("to"), "lanes": len(lanes),
                       "length_m": float(lanes[0].get("length")) if lanes else None,
                       "speed_mps": float(lanes[0].get("speed")) if lanes else None, "shape": shape})
+    connections = []
+    for connection in root.findall("connection"):
+        via = connection.get("via")
+        lane = lane_by_id.get(via or "")
+        if not lane:
+            continue
+        connections.append({
+            "id": f"{connection.get('from')}:{connection.get('fromLane', '0')}>{connection.get('to')}:{connection.get('toLane', '0')}",
+            "from_edge": connection.get("from"),
+            "to_edge": connection.get("to"),
+            "from_lane": int(connection.get("fromLane", "0")),
+            "to_lane": int(connection.get("toLane", "0")),
+            "via_lane": via,
+            "shape": lane["shape"],
+            "width_m": lane["width_m"],
+            "tls_id": connection.get("tl"),
+            "link_index": int(connection.get("linkIndex")) if connection.get("linkIndex") is not None else None,
+            "direction": connection.get("dir"),
+        })
     # signal link -> approach side, so a dashboard can map the live state string to N/E/S/W without guessing
     jpos = {j["id"]: (j["x"], j["y"]) for j in junctions}
     eshape = {e["id"]: e["shape"] for e in edges}
@@ -54,7 +90,9 @@ def load_network(net_file: Path, zones_file: Optional[Path] = None) -> Dict[str,
     ys = [j["y"] for j in junctions] or [0.0]
     out: Dict[str, Any] = {"coordinate_system": "sumo_planar_metres (not latitude/longitude)",
                            "bounds": {"min_x": min(xs), "max_x": max(xs), "min_y": min(ys), "max_y": max(ys)},
-                           "junctions": junctions, "edges": edges, "tls_links": tls_links, "parking_zones": [], "destination": None}
+                           "junctions": junctions, "edges": edges, "lane_geometry": lane_geometry,
+                           "connections": connections, "tls_links": tls_links,
+                           "parking_zones": [], "destination": None}
     if zones_file and Path(zones_file).exists():
         z = json.loads(Path(zones_file).read_text(encoding="utf-8"))
         zones = z.get("zones", z) if isinstance(z, dict) else z

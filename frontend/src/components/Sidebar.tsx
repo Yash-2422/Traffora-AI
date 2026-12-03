@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAppData } from "../context/AppDataContext";
 import { POLL_IDLE_MS, POLL_RUNNING_MS } from "../lib/config";
+import { activeEmergencyVehicles } from "../lib/derive";
 
 const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
@@ -25,9 +26,12 @@ const NAV = [
 ];
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { status, emergency, pollIntervalMs } = useAppData();
+  const { status, cityState, emergency, pollIntervalMs } = useAppData();
   const running = Boolean(status?.running);
-  const activeEmergencies = emergency.vehicles.length;
+  const activeEmergencies = activeEmergencyVehicles(
+    emergency.vehicles,
+    running && Boolean(cityState?.simulation_running),
+  ).length;
 
   return (
     <>

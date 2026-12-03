@@ -5,11 +5,11 @@ import { StatCard } from "../components/StatCard";
 import { StatusPill, eventStatusTone } from "../components/StatusPill";
 import { AsyncSection, EmptyBlock } from "../components/AsyncState";
 import { EmergencyCenter } from "../components/EmergencyCenter";
-import { actionStage } from "../lib/derive";
+import { actionStage, activeEmergencyVehicles } from "../lib/derive";
 import { EMPTY, clock, duration, int, isNumber, metres, priorityLabel, timeOfDay, titleCase } from "../lib/format";
 
 export function GreenCorridor() {
-  const { emergency, cityState, decisions, metrics, loading, error, refresh } = useAppData();
+  const { emergency, cityState, status, decisions, metrics, loading, error, refresh } = useAppData();
 
   // `/emergency` merges live vehicles and recorded events into one array; the
   // service already split them. Fall back to city-state for the vehicle list.
@@ -24,7 +24,10 @@ export function GreenCorridor() {
   const priorityActions = priorityDecisions.flatMap((d) => d.signal_actions);
   const approvals = priorityActions.filter((a) => actionStage(a) === "applied");
   const rejections = priorityActions.filter((a) => actionStage(a) === "rejected");
-  const activeVehicles = vehicles.filter((vehicle) => vehicle.status.toUpperCase() !== "ARRIVED");
+  const activeVehicles = activeEmergencyVehicles(
+    vehicles,
+    Boolean(status?.running && cityState?.simulation_running),
+  );
 
   return (
     <div className="space-y-4">

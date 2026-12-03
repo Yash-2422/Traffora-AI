@@ -223,6 +223,9 @@ class TrafficState(_Model):
     avg_queue_length_m: float = Field(default=0.0, ge=0)   # mean over roads that have a queue
     junctions: List[JunctionTrafficState] = Field(default_factory=list)
     edge_junction: Dict[str, str] = Field(default_factory=dict)   # road -> signalised junction it feeds
+    edge_levels: Dict[str, str] = Field(default_factory=dict)
+    edge_density_veh_per_km: Dict[str, float] = Field(default_factory=dict)
+    edge_occupancy_pct: Dict[str, float] = Field(default_factory=dict)
     forecast_method: Optional[str] = None        # "ml" | "persistence"
     forecast_horizon_s: Optional[int] = None
     congested_junctions: List[str] = Field(default_factory=list)
@@ -313,6 +316,7 @@ class VehicleSnapshot(_Model):
     distance_travelled_m: float = Field(default=0.0, ge=0)
     waiting_time_s: float = Field(default=0.0, ge=0)
     vehicle_type: Optional[str] = None
+    vehicle_class: Optional[str] = None
     is_emergency: bool = False
     route_edges: List[str] = Field(default_factory=list)
     route_index: Optional[int] = Field(default=None, ge=0)

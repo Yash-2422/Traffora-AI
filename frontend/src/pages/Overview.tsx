@@ -16,6 +16,7 @@ import { Panel } from "../components/Panel";
 import { StatCard } from "../components/StatCard";
 import { StatusPill, healthTone, levelTone } from "../components/StatusPill";
 import { AGENT_DESCRIPTIONS, AGENT_LABELS } from "../lib/config";
+import { activeEmergencyVehicles } from "../lib/derive";
 import { EMPTY, agentLabel, clock, duration, int, isNumber, num, pct, titleCase } from "../lib/format";
 
 export function Overview() {
@@ -26,6 +27,7 @@ export function Overview() {
   const parking = cityState?.parking ?? null;
   const latest = cityState?.latest_decision ?? null;
   const emergencies = cityState?.emergency_vehicles ?? [];
+  const activeEmergencies = activeEmergencyVehicles(emergencies, running && Boolean(cityState?.simulation_running));
 
   const measured = (value: number | null | undefined) => !isNumber(value);
 
@@ -223,16 +225,16 @@ export function Overview() {
               <Panel
                 title="Emergency"
                 actions={
-                  <StatusPill tone={emergencies.length ? "bad" : "neutral"} dot>
-                    {emergencies.length} active
+                  <StatusPill tone={activeEmergencies.length ? "bad" : "neutral"} dot>
+                    {activeEmergencies.length} active
                   </StatusPill>
                 }
               >
-                {emergencies.length === 0 ? (
+                {activeEmergencies.length === 0 ? (
                   <p className="text-xs text-slate-500">No active emergency vehicles.</p>
                 ) : (
                   <ul className="space-y-2">
-                    {emergencies.slice(0, 3).map((vehicle) => (
+                    {activeEmergencies.slice(0, 3).map((vehicle) => (
                       <li
                         key={`${vehicle.event_id}-${vehicle.vehicle_id}`}
                         className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/20 bg-rose-500/[0.06] px-2.5 py-2"

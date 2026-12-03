@@ -310,6 +310,7 @@ class SimulationCoordinator:
                         waiting_time_s=max(0.0, _optional_vehicle_number(
                             conn.vehicle.getWaitingTime, vehicle_id) or 0.0),
                         vehicle_type=_optional_vehicle_string(conn.vehicle.getTypeID, vehicle_id),
+                        vehicle_class=_optional_vehicle_string(conn.vehicle.getVehicleClass, vehicle_id),
                         is_emergency=self.is_emergency_id(str(vehicle_id)),
                         route_edges=route,
                         route_index=_optional_vehicle_number(conn.vehicle.getRouteIndex, vehicle_id),

@@ -9,6 +9,7 @@ from backend.orchestrator.adapters import GatedTraciConnection
 from backend.orchestrator.config import OrchestratorConfig, SCENARIO_DIR
 from backend.orchestrator.exceptions import (DirectSignalControlBlockedError, SimulationConnectionError,
                                              SimulationEndedError, SimulationNotRunningError, UnsafeActionError)
+from backend.orchestrator.network import load_network
 from backend.orchestrator.schemas import (ActionKind, ActionPurpose, AgentName, DecisionStatus, EventPriority, SignalAction,
                                           ValidationOutcome, ValidationSummary)
 from backend.orchestrator.simulation_coordinator import SimulationCoordinator
@@ -28,6 +29,14 @@ def approved(c, kind=ActionKind.EXTEND_GREEN, tls="A1", dur=20.0, plan=None, pha
     a.validation = ValidationSummary(outcome=ValidationOutcome.ACCEPT, sim_time_s=c.sim_time_s)
     a.status = DecisionStatus.APPROVED
     return a
+
+
+def test_network_parser_preserves_sumolane_and_junction_geometry():
+    network = load_network(REPO_ROOT / "simulation" / "traffic_mind" / "sample_network" / "grid3x3.net.xml")
+    assert any(junction["shape"] for junction in network["junctions"])
+    assert any(lane["shape"] and not lane["internal"] for lane in network["lane_geometry"])
+    assert any(connection["shape"] for connection in network["connections"])
+    assert network["tls_links"]
 
 
 # ---- lifecycle -------------------------------------------------------------------------------------

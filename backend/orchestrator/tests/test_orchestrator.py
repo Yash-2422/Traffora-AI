@@ -272,6 +272,7 @@ def test_dashboard_contract_shapes_and_safety_counter():
     assert any("vehicle_id" in x for x in mixed) and any("event_type" in x for x in mixed)
     city = svc.get_city_state()
     assert city["emergency_vehicles"] and city["signals"]
+    assert city["traffic"]["edge_levels"] and city["traffic"]["edge_density_veh_per_km"]
     json.dumps(city)
 
 

@@ -58,6 +58,9 @@ def traffic(t: Optional[TrafficState]) -> Optional[Dict[str, Any]]:
             "average_waiting_time_s": t.mean_waiting_time_s, "average_queue_length_m": t.avg_queue_length_m,
             "congestion_level": worst, "congested_junctions": t.congested_junctions, "junction_levels": levels,
             "junctions": [j.model_dump(mode="json") for j in t.junctions],
+            "edge_levels": t.edge_levels,
+            "edge_density_veh_per_km": t.edge_density_veh_per_km,
+            "edge_occupancy_pct": t.edge_occupancy_pct,
             "forecast_method": t.forecast_method, "forecast_horizon_s": t.forecast_horizon_s, "source": "traffic_mind"}
 
 

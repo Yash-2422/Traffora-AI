@@ -81,6 +81,21 @@ def traffic_state_from_agent(
                 current_phase=sj.get("current_phase"), phase_remaining_s=sj.get("phase_remaining_s"),
                 requires_attention=bool(j.get("requires_attention", False)),
             ))
+        edge_levels = {
+            edge["edge_id"]: str(edge["level"])
+            for edge in congestion.get("edges", [])
+            if edge.get("edge_id") is not None and edge.get("level") is not None
+        }
+        edge_density = {
+            edge["edge_id"]: float(edge["density_veh_per_km"])
+            for edge in edges
+            if edge.get("edge_id") is not None and edge.get("density_veh_per_km") is not None
+        }
+        edge_occupancy = {
+            edge["edge_id"]: float(edge["occupancy_pct"])
+            for edge in edges
+            if edge.get("edge_id") is not None and edge.get("occupancy_pct") is not None
+        }
         return TrafficState(
             sim_time_s=status["timestamp_s"],
             total_vehicles=net["total_vehicles"], halting_vehicles=net["halting_vehicles"],
@@ -88,6 +103,9 @@ def traffic_state_from_agent(
             avg_queue_length_m=(sum(queues) / len(queues)) if queues else 0.0,
             junctions=junctions,
             edge_junction={e["edge_id"]: e["junction_id"] for e in edges if e.get("junction_id")},
+            edge_levels=edge_levels,
+            edge_density_veh_per_km=edge_density,
+            edge_occupancy_pct=edge_occupancy,
             forecast_method=method, forecast_horizon_s=horizon,
             congested_junctions=[j.junction_id for j in junctions if j.level == "HIGH"],
         )

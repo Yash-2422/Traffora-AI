@@ -4,6 +4,11 @@ import type {
   
   export type Compass = "N" | "E" | "S" | "W";
   export type Light = "green" | "yellow" | "red";
+
+  export function activeEmergencyVehicles(vehicles: EmergencyVehicle[], simulationRunning: boolean): EmergencyVehicle[] {
+    if (!simulationRunning) return [];
+    return vehicles.filter((vehicle) => !["ARRIVED", "CLEARED"].includes(vehicle.status.toUpperCase()));
+  }
   
   export function allActions(decisions: OrchestratorDecision[]): SignalAction[] {
     return decisions.flatMap((d) => d.signal_actions);
