@@ -16,7 +16,12 @@ export type KnownEventType =
   | "EMERGENCY_ROUTE_UPDATE"
   | "SIGNAL_PRIORITY_REQUEST"
   | "PARKING_OCCUPANCY_CHANGED"
-  | "PARKING_DEMAND_ALERT";
+  | "PARKING_DEMAND_ALERT"
+  | "PARKING_VEHICLE_ENTERED"
+  | "PARKING_VEHICLE_LEFT"
+  | "PARKING_ZONE_FULL"
+  | "PARKING_AVAILABILITY_INCREASED"
+  | "PARKING_RECOMMENDATION_GENERATED";
 
 export type EventStatus = "PENDING" | "PROCESSING" | "PROCESSED" | "REJECTED" | "FAILED" | "DUPLICATE";
 
@@ -111,6 +116,7 @@ export interface ParkingZone {
   status: string;
   predicted_occupancy_pct?: number | null;
   demand_level?: string | null;
+  current_demand_level?: string | null;
   edge_id?: string | null;
 }
 
@@ -122,6 +128,7 @@ export interface ParkingState {
   total_available: number;
   overall_occupancy_pct: number;
   city_demand_level?: string | null;
+  current_demand_summary?: Record<string, number>;
   recommendations?: ParkingRecommendation[];
 }
 
@@ -167,8 +174,14 @@ export interface ParkingRecommendation {
   reason: string;
   rank?: number;
   distance_m?: number;
-  eta_seconds?: number;
+  eta_seconds?: number | null;
   demand_level?: string;
+  current_demand_level?: string | null;
+  distance_method?: string;
+  route_edges?: string[];
+  route_distance_m?: number | null;
+  route_congestion_level?: string | null;
+  route_traffic_coverage_pct?: number | null;
   is_alternative?: boolean;
   alternative_to?: string | null;
   status?: string;

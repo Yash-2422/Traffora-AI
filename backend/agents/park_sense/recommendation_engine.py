@@ -11,9 +11,10 @@ import json
 import logging
 import math
 from datetime import datetime
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Union
 
 from . import config
+from .demand_predictor import classify_demand
 from .schemas import (
     DemandPrediction,
     InvalidParkingDataError,
@@ -24,7 +25,6 @@ from .schemas import (
 
 logger = logging.getLogger(__name__)
 
-DETOUR_FACTOR = 1.3              # roads are longer than straight lines (used for travel time only)
 MAX_DISTANCE_M = 2000.0          # at or beyond this distance, the distance score is 0
 AVAILABILITY_SATURATION = 10     # this many free spaces or more gives the full availability score
 DEMAND_SCORES = {"Low": 1.0, "Medium": 0.5, "High": 0.0}
@@ -101,22 +101,35 @@ def _demand_score(level: Optional[str]) -> float:
 def _build_reason(item: dict, nearest_id: str, most_spaces_id: str) -> str:
     parts = []
     if item["zone"].zone_id == nearest_id:
-        parts.append("nearest zone with free space")
+        parts.append(f"nearest available zone ({item['distance']:.0f} m straight-line)")
     if item["zone"].zone_id == most_spaces_id:
         parts.append(f"most free spaces ({item['available']})")
     elif item["available"] <= 2:
         parts.append(f"only {item['available']} space(s) left")
     else:
         parts.append(f"{item['available']} free spaces")
+    current_level = item["current_demand_level"]
+    parts.append(f"current occupancy indicates {current_level.lower()} demand")
     level = item["demand_level"]
     if level == "Low":
-        parts.append("demand expected to stay low")
+        parts.append("experimental forecast indicates low demand")
     elif level == "High":
-        parts.append("demand expected to be high, may fill soon")
+        parts.append("experimental forecast indicates high demand")
     elif level == "Medium":
-        parts.append("moderate demand expected")
+        parts.append("experimental forecast indicates medium demand")
     else:
-        parts.append("no demand prediction available")
+        parts.append("no validated live demand forecast available")
+    route = item.get("route")
+    if route and route.get("route_edges"):
+        parts.append(f"{len(route['route_edges'])} SUMO road edges from selected junction")
+        traffic = route.get("route_congestion_level")
+        if traffic:
+            parts.append(
+                f"{traffic.lower()} observed route congestion "
+                f"({route.get('route_traffic_coverage_pct', 0):.0f}% edge coverage)"
+            )
+        else:
+            parts.append("route congestion unavailable")
     return "; ".join(parts)
 
 
@@ -127,6 +140,7 @@ def recommend_parking(
     predictions: Optional[List[DemandPrediction]],
     destination: Union[str, dict, Sequence[float]],
     top_n: int = 3,
+    route_data: Optional[Mapping[str, dict]] = None,
 ) -> dict:
     """Rank parking zones for a driver going to `destination`.
 
@@ -170,18 +184,24 @@ def recommend_parking(
             continue
 
         distance = math.hypot(zone.x - dest["x"], zone.y - dest["y"])
-        eta = distance * DETOUR_FACTOR / config.AVERAGE_SPEED_MPS
         prediction = pred_map.get(status.zone_id)
         level = prediction.demand_level if prediction else None
+        current_level = classify_demand(status.occupancy_pct)
+        route = (route_data or {}).get(status.zone_id)
 
         score = (
             config.WEIGHT_DISTANCE * _distance_score(distance)
             + config.WEIGHT_AVAILABILITY * _availability_score(status.available)
-            + config.WEIGHT_DEMAND * _demand_score(level)
+            + config.WEIGHT_DEMAND * _demand_score(level or current_level)
         )
+        if route and route.get("traffic_score") is not None:
+            coverage_pct = route.get("route_traffic_coverage_pct")
+            coverage = max(0.0, min(100.0, coverage_pct)) / 100.0 if coverage_pct is not None else 0.0
+            traffic_weight = config.WEIGHT_ROUTE_CONGESTION * coverage
+            score = score * (1.0 - traffic_weight) + traffic_weight * route["traffic_score"]
         candidates.append({
             "zone": zone, "available": status.available, "distance": distance,
-            "eta": eta, "demand_level": level, "score": score,
+            "demand_level": level, "current_demand_level": current_level, "score": score, "route": route,
         })
 
     if not candidates:
@@ -205,10 +225,16 @@ def recommend_parking(
             name=item["zone"].name,
             available_spaces=item["available"],
             distance_m=round(item["distance"], 1),
-            eta_seconds=round(item["eta"], 1),
+            eta_seconds=None,
             demand_level=item["demand_level"] or "Unknown",
             score=round(item["score"], 3),
             reason=_build_reason(item, nearest_id, most_spaces_id),
+            current_demand_level=item["current_demand_level"],
+            distance_method="straight_line",
+            route_edges=(item["route"] or {}).get("route_edges", []),
+            route_distance_m=(item["route"] or {}).get("route_distance_m"),
+            route_congestion_level=(item["route"] or {}).get("route_congestion_level"),
+            route_traffic_coverage_pct=(item["route"] or {}).get("route_traffic_coverage_pct"),
         ).to_dict())
 
     best = recommendations[0]
@@ -227,7 +253,8 @@ def _print_result(result: dict) -> None:
     print(f"{'Rank':<5}{'Zone':<7}{'Free':>5}{'Dist m':>9}{'ETA s':>8}{'Demand':>9}{'Score':>8}  Reason")
     for r in result["recommendations"]:
         print(f"{r['rank']:<5}{r['zone_id']:<7}{r['available_spaces']:>5}{r['distance_m']:>9}"
-              f"{r['eta_seconds']:>8}{r['demand_level']:>9}{r['score']:>8}  {r['reason']}")
+              f"{str(r['eta_seconds'] if r['eta_seconds'] is not None else 'n/a'):>8}"
+              f"{r['demand_level']:>9}{r['score']:>8}  {r['reason']}")
     for e in result["excluded"]:
         print(f"  excluded: {e['zone_id']} ({e['reason']})")
     print(f"=> {result['message']}\n")

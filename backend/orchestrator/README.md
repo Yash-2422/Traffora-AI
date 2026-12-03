@@ -51,7 +51,7 @@ Agents never call each other. Each step the orchestrator polls them and converts
 
 * **TrafficMind** (every 5 s): `get_traffic_status -> detect_congestion -> predict_congestion -> generate_signal_recommendation` -> `TrafficState`, congestion/prediction events, `SignalAction`s (`APPLY_GREEN_PLAN`, `EXTEND_GREEN`, `END_GREEN_EARLY`). A forecast with `method: persistence` is not treated as a prediction. A failed forecast (for example a model/scikit-learn mismatch) degrades TrafficMind but does not stop the cycle.
 * **GreenCorridor** (every step): `EmergencyDetector.update`, `plan_for_vehicle(apply=False)`, `generate_signal_priority_request`, `IntersectionMonitor.status`, `JourneyMonitor` -> `EmergencyEvent`, detection / route / priority / release / cleared events, and its captured `setPhaseDuration` calls as `EXTEND_GREEN` / `TRUNCATE_GREEN` / `RESTORE_PHASE` proposals. The orchestrator never changes the ambulance's route (route problems are reported as events only).
-* **ParkSense** (every 5 s): real parking-area occupancy -> `get_parking_analytics` + `recommend_parking` -> `ParkingState`, occupancy-change and (edge-triggered) demand-alert events, ranked `ParkingRecommendation`s; a recommendation is flagged as an *alternative* when the zone nearest the destination is full or at/above 80 % occupancy or expected High demand.
+* **ParkSense** (every 5 s): real parking-area occupancy from the shared TraCI connection -> `get_parking_analytics` + `recommend_parking` with experimental predictions disabled -> `ParkingState`, current-demand summaries, vehicle-entry/exit, occupancy/full/availability and recommendation events. The live UI reports zone-level occupancy only; the SUMO scenario has no per-stall occupancy feed.
 
 ## 4. Common schemas
 
@@ -155,7 +155,7 @@ From the workflow test on the SUMO stand-in (**not** a real SUMO run), junction 
 
 ## 11. FastAPI integration
 
-No FastAPI app exists in the repository, so none was created. `service.OrchestratorService` provides the methods a router needs: `start_simulation`, `stop_simulation`, `get_status`, `get_city_state`, `get_agent_status`, `get_latest_decision` / `get_decisions`, `get_emergency_events`, `get_traffic_analytics`, `get_parking_analytics`, `get_metrics` (all return JSON-ready dicts; the simulation runs in a background thread).
+`backend.orchestrator.api` exposes the FastAPI endpoints. `GET /analytics/parking` returns the latest measured occupancy snapshot; optional `destination_id` and `origin_junction` query parameters re-rank recommendations using the selected destination and actual connected SUMO route geometry. Route congestion is used only when TrafficMind has observed levels for route edges. ETA and unavailable routes remain `null`/empty rather than estimated.
 
 ```python
 # future backend/main.py

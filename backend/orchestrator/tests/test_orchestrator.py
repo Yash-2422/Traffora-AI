@@ -16,7 +16,7 @@ from backend.orchestrator.config import OrchestratorConfig
 from backend.orchestrator.contract import city_state as dashboard_city_state
 from backend.orchestrator.exceptions import SimulationNotRunningError
 from backend.orchestrator.orchestrator import Orchestrator
-from backend.orchestrator.schemas import (AgentHealth, ControlMode, DecisionStatus, EmergencyPhase, EventType)
+from backend.orchestrator.schemas import (AgentHealth, AgentName, ControlMode, DecisionStatus, EmergencyPhase, EventType)
 from backend.orchestrator.simulation_coordinator import SimulationCoordinator
 
 from .conftest import FakeWorld, RecordedTrafficMind
@@ -87,6 +87,29 @@ def run(orch, steps):
 def test_run_step_requires_initialize():
     with pytest.raises(SimulationNotRunningError):
         Orchestrator(OrchestratorConfig(), coordinator=SimulationCoordinator(sim_factory=lambda s: FakeWorld())).run_step()
+
+
+def test_parksense_uses_live_occupancy_and_routes_without_forecasts():
+    world = FakeWorld()
+    orchestrator = full_orchestrator(world, gc=False)
+    orchestrator.initialize()
+    run(orchestrator, 1)
+
+    parking = orchestrator.get_city_state().parking
+    assert parking is not None
+    assert parking.total_occupied == 16
+    assert parking.zone("PA_A").current_demand_level is not None
+    assert parking.zone("PA_A").demand_level is None
+    assert all(recommendation.eta_seconds is None for recommendation in parking.recommendations)
+    assert any(event.event_type == EventType.PARKING_VEHICLE_ENTERED
+               for event in orchestrator.events.history(limit=100))
+
+    adapter = orchestrator.registry.get(AgentName.PARK_SENSE)
+    recommendations = adapter.recommendations_for_snapshot(parking, orchestrator.get_city_state().traffic,
+                                                            "hospital", "A1")
+    assert recommendations and recommendations[0].route_edges
+    assert recommendations[0].route_distance_m is not None
+    assert recommendations[0].eta_seconds is None
 
 
 def test_signal_history_records_observed_phase_transitions_only():
@@ -279,6 +302,29 @@ def test_service_exposes_json_ready_methods():
         json.dumps(call())
     json.dumps(svc.get_latest_decision())
     assert svc.get_agent_status("traffic_mind")["agent"] == "traffic_mind"
+
+
+def test_service_returns_destination_specific_routes_from_shared_snapshot():
+    from backend.orchestrator.service import OrchestratorService
+    world = FakeWorld()
+    orchestrator = full_orchestrator(world, gc=False)
+    orchestrator.initialize()
+    run(orchestrator, 1)
+    service = OrchestratorService(OrchestratorConfig(), ControlMode.FULL)
+    service._orch = orchestrator
+
+    response = service.get_parking_analytics(destination_id="hospital", origin_junction="A1")
+
+    recommendations = response["parking"]["recommendations"]
+    assert recommendations and recommendations[0]["route_edges"]
+    assert recommendations[0]["eta_seconds"] is None
+    assert recommendations[0]["route_distance_m"] is not None
+    json.dumps(response)
+
+    orchestrator.shutdown()
+    stopped_response = service.get_parking_analytics(destination_id="hospital", origin_junction="A1")
+    assert stopped_response["parking"]["timestamp_s"] == response["parking"]["timestamp_s"]
+    assert stopped_response["parking"]["recommendations"]
 
 
 def test_dashboard_contract_shapes_and_safety_counter():

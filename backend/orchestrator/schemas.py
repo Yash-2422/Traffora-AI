@@ -73,6 +73,11 @@ class EventType(str, Enum):
     EMERGENCY_CLEARED = "EMERGENCY_CLEARED"
     PARKING_OCCUPANCY_CHANGE = "PARKING_OCCUPANCY_CHANGE"
     PARKING_DEMAND_ALERT = "PARKING_DEMAND_ALERT"
+    PARKING_VEHICLE_ENTERED = "PARKING_VEHICLE_ENTERED"
+    PARKING_VEHICLE_LEFT = "PARKING_VEHICLE_LEFT"
+    PARKING_ZONE_FULL = "PARKING_ZONE_FULL"
+    PARKING_AVAILABILITY_INCREASED = "PARKING_AVAILABILITY_INCREASED"
+    PARKING_RECOMMENDATION_GENERATED = "PARKING_RECOMMENDATION_GENERATED"
     AGENT_STATUS_CHANGE = "AGENT_STATUS_CHANGE"
 
 
@@ -87,6 +92,11 @@ EVENT_TYPE_PRIORITY: Dict[EventType, EventPriority] = {
     EventType.TRAFFIC_PREDICTION_ALERT: EventPriority.P2_TRAFFIC,
     EventType.PARKING_OCCUPANCY_CHANGE: EventPriority.P3_PARKING,
     EventType.PARKING_DEMAND_ALERT: EventPriority.P3_PARKING,
+    EventType.PARKING_VEHICLE_ENTERED: EventPriority.P3_PARKING,
+    EventType.PARKING_VEHICLE_LEFT: EventPriority.P3_PARKING,
+    EventType.PARKING_ZONE_FULL: EventPriority.P3_PARKING,
+    EventType.PARKING_AVAILABILITY_INCREASED: EventPriority.P3_PARKING,
+    EventType.PARKING_RECOMMENDATION_GENERATED: EventPriority.P3_PARKING,
     EventType.AGENT_STATUS_CHANGE: EventPriority.INFO,
 }
 
@@ -265,6 +275,7 @@ class ParkingZoneState(_Model):
     status: str                                   # OPEN | FULL
     predicted_occupancy_pct: Optional[float] = None
     demand_level: Optional[str] = None            # Low | Medium | High
+    current_demand_level: Optional[str] = None    # derived from current SUMO occupancy, not a forecast
     edge_id: Optional[str] = None                 # road the zone is on (lane id without the lane suffix)
 
 
@@ -274,10 +285,16 @@ class ParkingRecommendation(_Model):
     name: str
     available_spaces: int = Field(ge=0)
     distance_m: float = Field(ge=0)
-    eta_seconds: float = Field(ge=0)
+    eta_seconds: Optional[float] = Field(default=None, ge=0)
     demand_level: str
     score: float
     reason: Optional[str] = None
+    current_demand_level: Optional[str] = None
+    distance_method: str = "straight_line"
+    route_edges: List[str] = Field(default_factory=list)
+    route_distance_m: Optional[float] = Field(default=None, ge=0)
+    route_congestion_level: Optional[str] = None
+    route_traffic_coverage_pct: Optional[float] = Field(default=None, ge=0, le=100)
     destination: Optional[str] = None
     edge_id: Optional[str] = None
     is_alternative: bool = False                  # recommended instead of a busier / nearer zone
@@ -294,6 +311,7 @@ class ParkingState(_Model):
     total_available: int = Field(ge=0)
     overall_occupancy_pct: float = Field(ge=0, le=100)
     city_demand_level: Optional[str] = None
+    current_demand_summary: Dict[str, int] = Field(default_factory=dict)
     zones: List[ParkingZoneState] = Field(default_factory=list)
     recommendations: List[ParkingRecommendation] = Field(default_factory=list)
 

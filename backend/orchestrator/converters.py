@@ -298,12 +298,15 @@ def parking_state_from_agent(
                 available=z["available"], occupancy_pct=z["occupancy_pct"], status=z["status"],
                 predicted_occupancy_pct=z.get("predicted_occupancy_pct"),
                 demand_level=z.get("demand_level") if z.get("demand_level") != "Unknown" else None,
+                current_demand_level=z.get("current_demand_level"),
                 edge_id=_edge_of_lane(zone_lanes.get(z["zone_id"]))))
         return ParkingState(
             sim_time_s=sim_time_s, total_capacity=analytics["total_capacity"],
             total_occupied=analytics["total_occupied"], total_available=analytics["total_available"],
             overall_occupancy_pct=analytics["overall_occupancy_pct"],
-            city_demand_level=analytics.get("city_demand_level"), zones=zones, recommendations=list(recommendations))
+            city_demand_level=analytics.get("city_demand_level"),
+            current_demand_summary=analytics.get("current_demand_summary", {}),
+            zones=zones, recommendations=list(recommendations))
     except (KeyError, TypeError, ValidationError) as exc:
         raise SchemaConversionError(f"parking state conversion failed: {exc}") from exc
 
@@ -335,6 +338,11 @@ def parking_recommendations_from_agent(
                 rank=r["rank"], zone_id=r["zone_id"], name=r["name"], available_spaces=r["available_spaces"],
                 distance_m=r["distance_m"], eta_seconds=r["eta_seconds"], demand_level=r["demand_level"],
                 score=r["score"], reason=r.get("reason"), destination=dest_name,
+                current_demand_level=r.get("current_demand_level"),
+                distance_method=r.get("distance_method", "straight_line"),
+                route_edges=r.get("route_edges", []), route_distance_m=r.get("route_distance_m"),
+                route_congestion_level=r.get("route_congestion_level"),
+                route_traffic_coverage_pct=r.get("route_traffic_coverage_pct"),
                 edge_id=_edge_of_lane(zone_lanes.get(r["zone_id"])),
                 is_alternative=alt, alternative_to=nearest if alt else None))
         return out
@@ -359,6 +367,19 @@ def parking_events_from_states(
                 dedupe_key=f"occ:{z.zone_id}:{z.occupied}:{z.status}",
                 payload={"zone_id": z.zone_id, "before": old.occupied, "after": z.occupied,
                          "capacity": z.capacity, "status": z.status}))
+        if old is not None and old.status != "FULL" and z.status == "FULL":
+            events.append(OrchestratorEvent(
+                event_type=EventType.PARKING_ZONE_FULL, source_agent=AgentName.PARK_SENSE,
+                priority=EventPriority.P3_PARKING, sim_time_s=current.sim_time_s,
+                dedupe_key=f"full:{z.zone_id}:{current.sim_time_s:g}",
+                payload={"zone_id": z.zone_id, "occupied": z.occupied, "capacity": z.capacity}))
+        if old is not None and z.available > old.available:
+            events.append(OrchestratorEvent(
+                event_type=EventType.PARKING_AVAILABILITY_INCREASED, source_agent=AgentName.PARK_SENSE,
+                priority=EventPriority.P3_PARKING, sim_time_s=current.sim_time_s,
+                dedupe_key=f"available:{z.zone_id}:{z.available}:{current.sim_time_s:g}",
+                payload={"zone_id": z.zone_id, "before": old.available, "after": z.available,
+                         "vehicle_capacity": z.capacity}))
         high = z.occupancy_pct >= high_occupancy_pct or z.demand_level == "High"
         marker = (z.zone_id, "HIGH")
         if high and marker not in alerted:

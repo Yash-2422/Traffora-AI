@@ -162,9 +162,17 @@ export async function getTrafficAnalytics(): Promise<TrafficAnalytics> {
   }
 }
 
-export async function getParkingAnalytics(): Promise<ParkingAnalytics> {
+export async function getParkingAnalytics(
+  destinationId?: string,
+  originJunction?: string,
+): Promise<ParkingAnalytics> {
   try {
-    const { data } = await apiClient.get<ParkingAnalytics>("/analytics/parking");
+    const { data } = await apiClient.get<ParkingAnalytics>("/analytics/parking", {
+      params: {
+        ...(destinationId ? { destination_id: destinationId } : {}),
+        ...(originJunction ? { origin_junction: originJunction } : {}),
+      },
+    });
     return data;
   } catch (error) {
     throw toApiError(error);

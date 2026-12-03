@@ -64,7 +64,27 @@ def test_distance_based_ranking():
     recs = result["recommendations"]
     assert [r["zone_id"] for r in recs] == ["N2", "N3", "N1"]
     assert [r["distance_m"] for r in recs] == [100.0, 300.0, 600.0]
-    assert recs[0]["eta_seconds"] < recs[1]["eta_seconds"] < recs[2]["eta_seconds"]
+    assert all(r["eta_seconds"] is None for r in recs)
+    assert all(r["distance_method"] == "straight_line" for r in recs)
+
+
+def test_route_congestion_is_used_only_when_observed():
+    zones, statuses, preds = make_case([
+        ("A", 10, 0, 100, 0), ("B", 10, 0, 100, 0),
+    ])
+    routes = {
+        "A": {"route_edges": ["a1"], "route_distance_m": 500.0, "traffic_score": 0.0,
+              "route_congestion_level": "HIGH", "route_traffic_coverage_pct": 100.0},
+        "B": {"route_edges": ["b1"], "route_distance_m": 1000.0, "traffic_score": 1.0,
+              "route_congestion_level": "LOW", "route_traffic_coverage_pct": 100.0},
+    }
+
+    result = recommend_parking(zones, statuses, preds, (0, 0), route_data=routes)
+
+    assert result["best"]["zone_id"] == "B"
+    assert result["best"]["route_edges"] == ["b1"]
+    assert result["best"]["route_distance_m"] == 1000.0
+    assert result["best"]["route_congestion_level"] == "LOW"
 
 
 def test_more_free_spaces_wins_at_equal_distance():

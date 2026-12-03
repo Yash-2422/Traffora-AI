@@ -1,7 +1,7 @@
 """ParkSense data structures. Every to_dict() output is JSON-serializable."""
 
-from dataclasses import dataclass, asdict
-from typing import Optional
+from dataclasses import dataclass, asdict, field
+from typing import List, Optional
 
 
 class InvalidParkingDataError(ValueError):
@@ -104,10 +104,16 @@ class ParkingRecommendation:
     name: str
     available_spaces: int
     distance_m: float
-    eta_seconds: float
+    eta_seconds: Optional[float]
     demand_level: str
     score: float
     reason: Optional[str] = None
+    current_demand_level: Optional[str] = None
+    distance_method: str = "straight_line"
+    route_edges: List[str] = field(default_factory=list)
+    route_distance_m: Optional[float] = None
+    route_congestion_level: Optional[str] = None
+    route_traffic_coverage_pct: Optional[float] = None
 
     def to_dict(self) -> dict:
         return asdict(self)

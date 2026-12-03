@@ -113,24 +113,29 @@ class ParkSenseAgent:
             "predictions": [p.to_dict() for p in preds],
         }
 
-    def recommend_parking(self, destination=None, top_n: int = 3, now: Optional[datetime] = None) -> dict:
+    def recommend_parking(
+        self, destination=None, top_n: int = 3, now: Optional[datetime] = None,
+        include_predictions: bool = True,
+    ) -> dict:
         """Rank parking zones for a destination.
 
         Input:  destination "hospital" | {"x":..,"y":..} | (x, y); top_n
         Output: {"destination", "recommendations", "best", "excluded", "message"}
         """
         statuses = self.monitor.get_all_status()
-        preds = self.predictor.predict(statuses, now)
+        preds = self.predictor.predict(statuses, now) if include_predictions else None
         return engine.recommend_parking(
             list(self.zones), statuses, preds,
             destination if destination is not None else config.DEFAULT_DESTINATION,
             top_n,
         )
 
-    def get_parking_analytics(self, destination=None, now: Optional[datetime] = None) -> dict:
+    def get_parking_analytics(
+        self, destination=None, now: Optional[datetime] = None, include_predictions: bool = True,
+    ) -> dict:
         """Totals, demand, most occupied zone and recommended zone in one dict."""
         statuses = self.monitor.get_all_status()
-        preds = self.predictor.predict(statuses, now)
+        preds = self.predictor.predict(statuses, now) if include_predictions else None
         rec = engine.recommend_parking(
             list(self.zones), statuses, preds,
             destination if destination is not None else config.DEFAULT_DESTINATION,

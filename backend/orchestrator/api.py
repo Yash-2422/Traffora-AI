@@ -85,8 +85,8 @@ def create_router(service: Optional[OrchestratorService] = None):
         return guard(svc.get_traffic_analytics)
 
     @router.get("/analytics/parking")
-    def parking():
-        return guard(svc.get_parking_analytics)
+    def parking(destination_id: Optional[str] = None, origin_junction: Optional[str] = None):
+        return guard(svc.get_parking_analytics, destination_id, origin_junction)
 
     @router.get("/metrics")
     def metrics():

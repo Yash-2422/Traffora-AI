@@ -141,10 +141,27 @@ class OrchestratorService:
                 "vehicles_arrived": m["vehicles_arrived"],
                 "congestion_events": len(o.events.history(limit=100_000, event_type=EventType.TRAFFIC_CONGESTION))}
 
-    def get_parking_analytics(self) -> Dict[str, Any]:
+    def get_parking_analytics(
+        self, destination_id: Optional[str] = None, origin_junction: Optional[str] = None,
+    ) -> Dict[str, Any]:
         o = self._o()
         m = self.get_metrics()
-        return {"parking": contract.parking(o.get_city_state().parking), "occupancy_pct": m["parking_occupancy_pct"],
+        city = o.get_city_state()
+        parking = contract.parking(city.parking)
+        if parking is not None and (destination_id is not None or origin_junction is not None):
+            adapter = next(
+                (item for item in o.registry.adapters() if item.name == AgentName.PARK_SENSE and item.agent is not None),
+                None)
+            if adapter is None:
+                raise AgentUnavailableError("park_sense is unavailable; no recommendation engine is loaded")
+            recommendations = adapter.recommendations_for_snapshot(
+                city.parking, city.traffic, destination_id, origin_junction)
+            zones = {z.zone_id: z for z in city.parking.zones} if city.parking else {}
+            parking["recommendations"] = [
+                contract.parking_recommendation(recommendation, zones)
+                for recommendation in recommendations
+            ]
+        return {"parking": parking, "occupancy_pct": m["parking_occupancy_pct"],
                 "search_time_s": m["parking_search_time_s"]}
 
     def get_metrics(self) -> Dict[str, Any]:
@@ -165,13 +182,12 @@ class OrchestratorService:
 
     def get_network(self) -> Dict[str, Any]:
         """Topology of the scenario network for the map (works before the simulation is started)."""
-        import xml.etree.ElementTree as ET
-        from .network import load_network
+        from .network import load_network_from_sumocfg
         cfg = self.config.simulation.resolved_sumocfg()
-        net = ET.parse(cfg).getroot().find(".//net-file")
-        if net is None:
-            raise OrchestratorError(f"no net-file in {cfg}")
-        return load_network((cfg.parent / net.get("value")).resolve(), self.config.resolved_zones_file())
+        try:
+            return load_network_from_sumocfg(cfg, self.config.resolved_zones_file())
+        except (OSError, ValueError) as exc:
+            raise OrchestratorError(f"could not load network referenced by {cfg}: {exc}") from exc
 
     def get_signals(self) -> Dict[str, Any]:
         """Live signal state per junction, recorded by the simulation thread (never reads TraCI from the API thread)."""

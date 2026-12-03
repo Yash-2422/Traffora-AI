@@ -4,8 +4,8 @@ ParkSense is the intelligent parking management agent of TRAFORRA AI. It works o
 
 It does five things:
 1. **Occupancy monitoring**: tracks capacity, occupied and available spaces for each parking zone, and detects vehicles entering and leaving (SUMO + TraCI).
-2. **Demand prediction**: predicts occupancy 30 minutes ahead and labels demand Low / Medium / High. It uses a rule-based baseline and a Random Forest model.
-3. **Smart recommendation**: ranks zones by distance, free spaces and predicted demand (not just the closest zone).
+2. **Demand prediction**: the standalone agent can predict occupancy 30 minutes ahead using a rule-based baseline or Random Forest model.
+3. **Smart recommendation**: ranks zones by straight-line distance, free spaces and demand information. The shared orchestrator can also use an actual SUMO edge route and observed edge congestion when available.
 4. **Analytics**: totals, most occupied zone, recommended zone.
 5. **Dashboard**: a standalone Matplotlib dashboard.
 
@@ -105,8 +105,10 @@ agent.update_from_sumo(sim_time)                  # reads live SUMO through TraC
   "destination": {"name": "City Hospital", "x": 400.0, "y": 200.0},
   "recommendations": [
     {"rank": 1, "zone_id": "PA_B", "name": "City Mall Parking", "available_spaces": 9,
-     "distance_m": 250.0, "eta_seconds": 40.6, "demand_level": "Low",
-     "score": 0.915, "reason": "most free spaces (9); demand expected to stay low"}
+     "distance_m": 250.0, "eta_seconds": null, "demand_level": "Unknown",
+     "current_demand_level": "Low", "distance_method": "straight_line",
+     "route_edges": [], "route_distance_m": null,
+     "score": 0.915, "reason": "nearest available zone (250 m straight-line); ..."}
   ],
   "best": { "...": "same as recommendations[0], or null if nothing is available" },
   "excluded": [{"zone_id": "PA_X", "name": "...", "reason": "No free spaces"}],
@@ -116,7 +118,7 @@ agent.update_from_sumo(sim_time)                  # reads live SUMO through TraC
 
 ### `get_parking_analytics(destination=None)`
 - **Input:** same destination formats as above
-- **Output:** `{"timestamp", "destination", "total_capacity", "total_occupied", "total_available", "overall_occupancy_pct", "city_demand_level", "demand_summary": {"Low", "Medium", "High"}, "most_occupied_zone": {...}, "recommended_zone": {...} or null, "zones": [per-zone status + predicted_occupancy_pct + demand_level]}`
+- **Output:** `{"timestamp", "destination", "total_capacity", "total_occupied", "total_available", "overall_occupancy_pct", "city_demand_level", "demand_summary": {"Low", "Medium", "High"}, "current_demand_summary": {"Low", "Medium", "High"}, "most_occupied_zone": {...}, "recommended_zone": {...} or null, "zones": [per-zone status + current_demand_level + optional predicted_occupancy_pct/demand_level]}`
 
 ## How recommendations are scored
 
@@ -124,15 +126,18 @@ agent.update_from_sumo(sim_time)                  # reads live SUMO through TraC
 
 - Distance score: 1.0 at 0 m, falling to 0 at 2000 m.
 - Availability score: free spaces / 10, capped at 1.0.
-- Demand score: Low = 1.0, Medium = 0.5, High = 0.0.
+- Demand score: Low = 1.0, Medium = 0.5, High = 0.0. Without a forecast, current occupancy-derived demand is used.
 - Zones with no free spaces are excluded and listed with a reason.
+- When SUMO route congestion is observed, it contributes a separate 15% blend; route distance and congestion coverage are returned separately from destination distance.
 
 ## Notes and limitations
 
-- Distances are straight-line from the zone's coordinates; travel time adds a 30% detour allowance. It does not use real road routing.
-- The training history is simulated (`generate_history.py`). With real data, put a CSV with the same columns in `datasets/park_sense/` and re-run `--train`.
-- Prediction accuracy is printed by `--train`: it compares the ML model with the rule-based baseline on held-out data.
-- If no trained model exists, ParkSense automatically uses the rule-based method.
+- `distance_m` is straight-line distance to the destination. ETA is `null`; no travel time is inferred from an assumed speed or detour factor.
+- The shared orchestrator reports SUMO parking-area occupancy at zone level. It does not provide individual stall occupancy, so the dashboard does not invent stall states.
+- The configured zones do not include accessibility, pricing or other suitability attributes; recommendations cannot score those properties.
+- The training history is generated (`generate_history.py`). Its holdout metrics do not validate predictions against live simulation occupancy.
+- The shared orchestrator intentionally omits this forecast from live dashboard data until it is validated against live observations. Standalone prediction functions remain available for experiments.
+- If an origin junction is selected in the shared Driver Assistant, the backend finds connected directed SUMO edges to each zone and includes congestion only for route edges with observed TrafficMind levels. Missing routes or congestion stay unavailable.
 
 ## Branch
 

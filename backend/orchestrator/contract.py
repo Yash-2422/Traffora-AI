@@ -13,7 +13,12 @@ from .schemas import (ActionKind, AgentStatus, CityState, DecisionStatus, Emerge
                       SystemMetrics, TrafficState, ValidationOutcome)
 
 _EVENT_TYPE = {"TRAFFIC_CONGESTION": "CONGESTION_DETECTED", "TRAFFIC_PREDICTION_ALERT": "CONGESTION_PREDICTED",
-               "PARKING_OCCUPANCY_CHANGE": "PARKING_OCCUPANCY_CHANGED"}
+               "PARKING_OCCUPANCY_CHANGE": "PARKING_OCCUPANCY_CHANGED",
+               "PARKING_VEHICLE_ENTERED": "PARKING_VEHICLE_ENTERED",
+               "PARKING_VEHICLE_LEFT": "PARKING_VEHICLE_LEFT",
+               "PARKING_ZONE_FULL": "PARKING_ZONE_FULL",
+               "PARKING_AVAILABILITY_INCREASED": "PARKING_AVAILABILITY_INCREASED",
+               "PARKING_RECOMMENDATION_GENERATED": "PARKING_RECOMMENDATION_GENERATED"}
 _DECISION_TYPE = {"P1_EMERGENCY": "EMERGENCY_PRIORITY", "P2_TRAFFIC": "TRAFFIC_OPTIMIZATION",
                   "P3_PARKING": "PARKING_RECOMMENDATION"}
 _HEALTH = {"UNINITIALIZED": "INITIALIZING", "UNAVAILABLE": "FAILED"}
@@ -84,6 +89,7 @@ def parking(p: Optional[ParkingState]) -> Optional[Dict[str, Any]]:
             "total_capacity": p.total_capacity, "total_occupied": p.total_occupied,
             "total_available": p.total_available, "overall_occupancy_pct": p.overall_occupancy_pct,
             "city_demand_level": p.city_demand_level,
+            "current_demand_summary": p.current_demand_summary,
             "recommendations": [r.model_dump(mode="json") for r in p.recommendations]}
 
 
@@ -108,6 +114,10 @@ def parking_recommendation(r: ParkingRecommendation, zones: Dict[str, Any]) -> D
     return {"zone_id": r.zone_id, "name": r.name, "score": r.score, "available": r.available_spaces,
             "occupancy_pct": z.occupancy_pct if z else None, "reason": r.reason or r.decision_reason or "",
             "rank": r.rank, "distance_m": r.distance_m, "eta_seconds": r.eta_seconds, "demand_level": r.demand_level,
+            "current_demand_level": r.current_demand_level, "distance_method": r.distance_method,
+            "route_edges": r.route_edges, "route_distance_m": r.route_distance_m,
+            "route_congestion_level": r.route_congestion_level,
+            "route_traffic_coverage_pct": r.route_traffic_coverage_pct,
             "is_alternative": r.is_alternative, "alternative_to": r.alternative_to, "status": r.status.value}
 
 

@@ -46,8 +46,12 @@ def calculate_analytics(
 
     zones = []
     summary = {"Low": 0, "Medium": 0, "High": 0}
+    current_summary = {"Low": 0, "Medium": 0, "High": 0}
     for s in statuses:
         entry = s.to_dict()
+        current_level = classify_demand(s.occupancy_pct)
+        entry["current_demand_level"] = current_level
+        current_summary[current_level] += 1
         pred = pred_map.get(s.zone_id)
         if pred:
             entry["predicted_occupancy_pct"] = pred.predicted_occupancy_pct
@@ -75,6 +79,7 @@ def calculate_analytics(
         "overall_occupancy_pct": overall_pct,
         "city_demand_level": city_demand,
         "demand_summary": summary,
+        "current_demand_summary": current_summary,
         "most_occupied_zone": {
             "zone_id": most_occupied.zone_id,
             "name": most_occupied.name,

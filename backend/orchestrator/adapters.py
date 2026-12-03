@@ -22,6 +22,7 @@ Only the agent modules are imported lazily, so a missing dependency disables one
 from __future__ import annotations
 
 import logging
+import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -472,6 +473,9 @@ class ParkSenseAdapter(AgentAdapter):
         self._conn: Any = None
         self._cfg: Optional[OrchestratorConfig] = None
         self._destination: Any = None
+        self._destinations: Dict[str, Any] = {}
+        self._network: Dict[str, Any] = {}
+        self._monitor_event_cursor = 0
 
     def _initialize(self, ctx: AgentContext) -> None:
         self._cfg = ctx.config
@@ -490,6 +494,16 @@ class ParkSenseAdapter(AgentAdapter):
                     f"Build it with: python simulation/orchestrator/build_scenario.py") from exc
         self._conn = ctx.coordinator.connection
         self._destination = self._load_destination(ctx)
+        from .network import load_network_from_sumocfg
+
+        try:
+            self._network = load_network_from_sumocfg(
+                ctx.config.simulation.resolved_sumocfg(), ctx.config.resolved_zones_file())
+            self._destinations = self._network.get("destination") or {}
+        except (OSError, ValueError, ET.ParseError) as exc:
+            logger.warning("ParkSense SUMO route geometry unavailable: %s", exc)
+            self._network = {}
+            self._destinations = self._load_destinations(ctx)
         zones = list(self.agent.zones)
         self._zone_lanes = {z.zone_id: z.lane for z in zones}
         self._zone_xy = {z.zone_id: [z.x, z.y] for z in zones}
@@ -521,6 +535,15 @@ class ParkSenseAdapter(AgentAdapter):
             raise AgentInitializationError(
                 f"destination {ctx.config.parking_destination!r} not found in {path}: {exc}") from exc
 
+    @staticmethod
+    def _load_destinations(ctx: AgentContext) -> Dict[str, Any]:
+        if not ctx.config.resolved_zones_file().exists():
+            return {}
+        import json
+
+        data = json.loads(ctx.config.resolved_zones_file().read_text(encoding="utf-8"))
+        return data.get("destinations", {}) if isinstance(data, dict) else {}
+
     def _poll(self, sim_time_s: float) -> AgentOutput:
         if self._last_poll_s is not None and sim_time_s - self._last_poll_s < self._interval - 1e-9:
             self._did_work = False
@@ -532,20 +555,81 @@ class ParkSenseAdapter(AgentAdapter):
             self.agent.monitor.sync_zone(zone_id, list(self._conn.parkingarea.getVehicleIDs(zone_id)), sim_time_s)
         now = cfg.sim_clock_start + timedelta(seconds=sim_time_s)
         dest = self._destination
-        analytics = self.agent.get_parking_analytics(dest, now=now)
+        analytics = self.agent.get_parking_analytics(dest, now=now, include_predictions=False)
         zone_count = len(self._zone_lanes)
-        recs_raw = self.agent.recommend_parking(dest, top_n=zone_count, now=now)
+        recs_raw = self.agent.recommend_parking(
+            dest, top_n=zone_count, now=now, include_predictions=False)
         state = parking_state_from_agent(analytics, self._zone_lanes, sim_time_s)
         high = cfg.decision.parking_high_occupancy_pct
         recs = parking_recommendations_from_agent(recs_raw, self._zone_lanes, self._zone_xy, high, state)
         state.recommendations = recs
         events = parking_events_from_states(self._previous, state, high, self._alerted)
+        monitor_events = self.agent.monitor.events
+        if self._monitor_event_cursor > len(monitor_events):
+            self._monitor_event_cursor = 0
+        for item in monitor_events[self._monitor_event_cursor:]:
+            event_type = {
+                "ENTRY": EventType.PARKING_VEHICLE_ENTERED,
+                "EXIT": EventType.PARKING_VEHICLE_LEFT,
+            }.get(item.get("event"))
+            if event_type is None:
+                continue
+            events.append(OrchestratorEvent(
+                event_type=event_type, source_agent=self.name, priority=EventPriority.P3_PARKING,
+                sim_time_s=float(item["time"]),
+                dedupe_key=f"parking:{item['event']}:{item['zone_id']}:{item['vehicle_id']}:{item['time']:g}",
+                payload={"zone_id": item["zone_id"], "vehicle_id": item["vehicle_id"]}))
+        self._monitor_event_cursor = len(monitor_events)
         self._previous = state
         out = AgentOutput(parking=state, events=events, raw={"analytics": analytics, "recommendation": recs_raw})
         best = recs[0].zone_id if recs else None
         if recs and (events or best != self._last_best or sim_time_s - self._last_rec_s >= self._rec_interval):
             self._last_best, self._last_rec_s = best, sim_time_s
+            events.append(OrchestratorEvent(
+                event_type=EventType.PARKING_RECOMMENDATION_GENERATED, source_agent=self.name,
+                priority=EventPriority.P3_PARKING, sim_time_s=sim_time_s,
+                dedupe_key=f"parking-recommendation:{best}:{sim_time_s:g}",
+                payload={"zone_id": best, "name": recs[0].name, "reason": recs[0].reason}))
             out.recommendations.append(AgentRecommendation(
                 agent=self.name, sim_time_s=sim_time_s, parking=recs[:3],
                 summary=f"recommend {recs[0].name} ({recs[0].zone_id})"))
+        out.events = events
         return out
+
+    def recommendations_for_snapshot(
+        self,
+        state: Optional[ParkingState],
+        traffic: Optional[TrafficState],
+        destination_id: Optional[str] = None,
+        origin_junction: Optional[str] = None,
+    ) -> List[Any]:
+        """Re-rank the last shared-state occupancy snapshot without reading TraCI or a predictor."""
+        if state is None:
+            return []
+        from backend.agents.park_sense import recommendation_engine
+        from backend.agents.park_sense.schemas import ZoneStatus
+        from .network import parking_route_data
+
+        destination = self._destination
+        if destination_id:
+            destination = self._destinations.get(destination_id)
+            if destination is None:
+                raise ValueError(f"unknown parking destination {destination_id!r}")
+
+        occupied = {zone.zone_id: zone.occupied for zone in state.zones}
+        statuses = [
+            ZoneStatus.build(zone, occupied[zone.zone_id])
+            for zone in self.agent.zones
+            if zone.zone_id in occupied
+        ]
+        route_data = None
+        if origin_junction and self._network:
+            route_data = parking_route_data(
+                self._network, origin_junction, traffic.edge_levels if traffic else None)
+        raw = recommendation_engine.recommend_parking(
+            list(self.agent.zones), statuses, None, destination,
+            top_n=max(1, len(self.agent.zones)), route_data=route_data)
+        return parking_recommendations_from_agent(
+            raw, self._zone_lanes, self._zone_xy,
+            self._cfg.decision.parking_high_occupancy_pct if self._cfg else 80.0,
+            state)

@@ -26,7 +26,7 @@ WEIGHT_DISTANCE = 0.40
 WEIGHT_DEMAND = 0.25
 
 MIN_AVAILABLE_SPACES = 1          # zones with fewer free spaces are excluded
-AVERAGE_SPEED_MPS = 8.0           # average urban driving speed used for travel time
+WEIGHT_ROUTE_CONGESTION = 0.15    # used only when route congestion is observed
 
 # ---------- Prediction ----------
 PREDICTION_HORIZON_MINUTES = 30

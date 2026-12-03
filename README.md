@@ -24,10 +24,10 @@ Traffora-AI is an intelligent urban mobility platform that uses **Agentic AI, mu
 - Restores normal traffic operation after emergency passage.
 
 ### 3. ParkSense – Intelligent Parking Management
-- Monitors parking availability.
-- Analyzes parking demand and occupancy.
-- Helps drivers identify suitable parking options.
-- Provides parking recommendations based on available information.
+- Monitors actual SUMO parking-area capacity and zone-level occupancy, including vehicle entry/exit activity.
+- Compares available zones and recommendations using measured availability and destination information.
+- Shows connected SUMO network paths and observed route congestion when those data are available.
+- Does not claim individual stall occupancy or validated live demand forecasts where the simulation does not provide them.
 
 ### 4. Central Orchestrator
 - Coordinates the individual agents.

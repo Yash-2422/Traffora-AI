@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { CircleMarker, MapContainer, Polyline, Popup, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import { Car, Info, Siren } from "lucide-react";
@@ -44,8 +45,19 @@ function FitBounds() {
 
 export function CityMap() {
   const { cityState, parking, decisions, loading, refreshing, error, lastUpdated } = useAppData();
+  const location = useLocation();
   const [showEdges, setShowEdges] = useState(true);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const mapSelection = location.state as { parkingZoneId?: unknown; routeEdges?: unknown } | null;
+  const selectedParkingZoneId = typeof mapSelection?.parkingZoneId === "string" ? mapSelection.parkingZoneId : null;
+  const selectedParkingRoute = Array.isArray(mapSelection?.routeEdges)
+    ? mapSelection.routeEdges.filter((edge): edge is string => typeof edge === "string")
+    : [];
+  const parkingRoutePoints = selectedParkingRoute
+    .map((edgeId) => network.edges[edgeId])
+    .filter((shape): shape is [number, number][] => Array.isArray(shape))
+    .flat()
+    .map(([x, y]) => [y, x] as [number, number]);
 
   useEffect(() => {
     if (!cityState?.simulation_running) setSelectedVehicleId(null);
@@ -168,6 +180,15 @@ export function CityMap() {
               </Polyline>
             ))}
 
+            {parkingRoutePoints.length >= 2 && (
+              <Polyline
+                positions={parkingRoutePoints}
+                pathOptions={{ color: "#2563EB", weight: 5, opacity: 0.9 }}
+              >
+                <Tooltip sticky>Selected connected ParkSense SUMO path ({selectedParkingRoute.length} edges)</Tooltip>
+              </Polyline>
+            )}
+
             {/* Junctions coloured by the backend's congestion level */}
             {network.junctions.map((junction) => {
               const level = levels[junction.id];
@@ -238,6 +259,7 @@ export function CityMap() {
             {network.parkingZones.map((zone) => {
               const live = zoneById.get(zone.zone_id);
               const occupancy = live?.occupancy_pct;
+              const selected = zone.zone_id === selectedParkingZoneId;
               const color = !isNumber(occupancy)
                 ? "#64748b"
                 : occupancy >= 90
@@ -249,8 +271,13 @@ export function CityMap() {
                 <CircleMarker
                   key={zone.zone_id}
                   center={[zone.y, zone.x]}
-                  radius={9}
-                  pathOptions={{ color, fillColor: color, fillOpacity: 0.35, weight: 2 }}
+                  radius={selected ? 13 : 9}
+                  pathOptions={{
+                    color: selected ? "#1D4ED8" : color,
+                    fillColor: selected ? "#DBEAFE" : color,
+                    fillOpacity: selected ? 0.75 : 0.35,
+                    weight: selected ? 4 : 2,
+                  }}
                 >
                   <Tooltip direction="top" offset={[0, -8]}>
                     {zone.name} · {isNumber(occupancy) ? `${occupancy.toFixed(0)}%` : "no data"}

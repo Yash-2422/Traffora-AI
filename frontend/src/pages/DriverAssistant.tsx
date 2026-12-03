@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { BellRing, Car, LocateOff, MapPin, Navigation, Star } from "lucide-react";
 import networkJson from "../data/network.json";
-import type { NetworkData, ParkingRecommendation, ParkingZone } from "../lib/types";
+import type { NetworkData, ParkingAnalytics, ParkingRecommendation, ParkingZone } from "../lib/types";
 import { useAppData } from "../context/AppDataContext";
+import { getParkingAnalytics } from "../lib/services";
 import { Panel } from "../components/Panel";
 import { StatusPill, levelTone } from "../components/StatusPill";
 import { EmptyBlock } from "../components/AsyncState";
@@ -17,20 +18,37 @@ function crowFlies(ax: number, ay: number, bx: number, by: number): number {
 
 /**
  * Driver-facing view of ParkSense. Everything shown comes from the orchestrator (zones, availability, ParkSense's
- * ranking). The only calculation here is the straight-line distance in simulation metres from the chosen start
- * junction, which is labelled as such. There is no real mobile app or push channel behind the notification.
+ * ranking. The backend derives routes from the loaded SUMO network when possible; straight-line distances are
+ * labelled separately. There is no real mobile app or push channel behind the notification.
  */
 export function DriverAssistant() {
   const { cityState, parking } = useAppData();
-  const state = parking?.parking ?? cityState?.parking ?? null;
+  const [destinationParking, setDestinationParking] = useState<ParkingAnalytics | null>(null);
+  const [recommendationError, setRecommendationError] = useState<string | null>(null);
+  const state = destinationParking?.parking ?? parking?.parking ?? cityState?.parking ?? null;
   const zones: ParkingZone[] = state?.zones ?? [];
-  const recs: ParkingRecommendation[] = state?.recommendations ?? [];
+  const recs: ParkingRecommendation[] = destinationParking?.parking?.recommendations ?? state?.recommendations ?? [];
 
   const [startId, setStartId] = useState<string>(network.junctions.find((j) => j.type === "traffic_light")?.id ?? network.junctions[0]?.id ?? "");
   const [destId, setDestId] = useState<string>(network.destinations[0]?.id ?? "");
   const [selected, setSelected] = useState<string | null>(null);
 
-  const start = network.junctions.find((j) => j.id === startId);
+  useEffect(() => {
+    let active = true;
+    if (!startId || !destId) return () => { active = false; };
+    getParkingAnalytics(destId, startId)
+      .then((result) => {
+        if (!active) return;
+        setDestinationParking(result);
+        setRecommendationError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setRecommendationError(error instanceof Error ? error.message : String(error));
+      });
+    return () => { active = false; };
+  }, [startId, destId, cityState?.timestamp_s]);
+
   const destination = network.destinations.find((d) => d.id === destId);
   const coords = useMemo(() => new Map(network.parkingZones.map((z) => [z.zone_id, z])), []);
   const recById = useMemo(() => new Map(recs.map((r) => [r.zone_id, r])), [recs]);
@@ -41,7 +59,6 @@ export function DriverAssistant() {
       return {
         zone,
         rec: recById.get(zone.zone_id),
-        fromYou: start && c ? crowFlies(start.x, start.y, c.x, c.y) : null,
         toDest: destination && c ? crowFlies(destination.x, destination.y, c.x, c.y) : null,
       };
     })
@@ -74,6 +91,12 @@ export function DriverAssistant() {
         </div>
       </Panel>
 
+      {recommendationError && (
+        <p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          Could not refresh destination-specific recommendations: {recommendationError}. Showing the last available parking snapshot where possible.
+        </p>
+      )}
+
       {top && topZone ? (
         <div role="status" className="flex items-start gap-3 rounded-lg border border-brand/30 bg-brand-soft p-3">
           <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
@@ -91,7 +114,7 @@ export function DriverAssistant() {
           <div className="p-4"><EmptyBlock title="No parking zones reported" description="Zones appear once the simulation is running." /></div>
         ) : (
           <ul className="divide-y divide-line">
-            {rows.map(({ zone, rec, fromYou, toDest }) => {
+            {rows.map(({ zone, rec, toDest }) => {
               const isSel = selected === zone.zone_id;
               return (
                 <li key={zone.zone_id} className="p-3">
@@ -108,9 +131,11 @@ export function DriverAssistant() {
                     </div>
                     <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-4">
                       <Item label="Occupancy" value={pct(zone.occupancy_pct, 0)} />
-                      <Item label="To destination" value={rec ? metres(rec.distance_m) : toDest != null ? `${metres(toDest)}*` : EMPTY} />
-                      <Item label="From you" value={fromYou != null ? `${metres(fromYou)}*` : EMPTY} />
-                      <Item label="Travel time" value={rec?.eta_seconds != null ? `${Math.round(rec.eta_seconds)} s` : "Not available"} />
+                      <Item label="To destination (straight-line)" value={rec ? metres(rec.distance_m) : toDest != null ? `${metres(toDest)}*` : EMPTY} />
+                      <Item label="Route from start" value={rec?.route_distance_m != null ? metres(rec.route_distance_m) : "Unavailable"} />
+                      <Item label="Route congestion" value={rec?.route_congestion_level
+                        ? `${rec.route_congestion_level.toLowerCase()}${rec.route_traffic_coverage_pct != null ? ` · ${Math.round(rec.route_traffic_coverage_pct)}% measured` : ""}`
+                        : "Unavailable"} />
                     </dl>
                   </button>
                   {isSel && (
@@ -118,14 +143,28 @@ export function DriverAssistant() {
                       <p className="font-semibold">Why {rec ? "ParkSense ranks it" : "it is listed"} this way</p>
                       <ul className="list-disc space-y-0.5 pl-4 text-muted">
                         <li>{int(zone.available)} of {int(zone.capacity)} spaces available ({pct(zone.occupancy_pct, 0)} occupied).</li>
-                        {rec && <li>{metres(rec.distance_m)} from the destination; expected demand: {rec.demand_level}.</li>}
-                        {zone.demand_level && !rec && <li>Expected demand: {zone.demand_level}.</li>}
+                        {rec && <li>{metres(rec.distance_m)} straight-line from the destination; current demand: {rec.current_demand_level ?? zone.current_demand_level ?? "unavailable"}.</li>}
+                        {rec && <li>{rec.demand_level && rec.demand_level !== "Unknown"
+                          ? `Experimental demand forecast: ${rec.demand_level}.`
+                          : "Validated demand forecast: unavailable."}</li>}
+                        {zone.demand_level && !rec && <li>Experimental demand forecast: {zone.demand_level}.</li>}
                         {rec?.reason && <li>{rec.reason}</li>}
                         {rec?.alternative_to && <li>Suggested instead of {rec.alternative_to}.</li>}
+                        <li>Zone-specific suitability attributes: unavailable in the configured parking data.</li>
                         <li>Parking cost: not available (not modelled).</li>
                       </ul>
+                      {rec?.route_edges?.length ? (
+                        <p className="text-[11px] text-muted">
+                          Connected SUMO network path from {startId}: {rec.route_edges.length} road edges. Travel time is unavailable.
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-muted">Driving route is unavailable for this selection.</p>
+                      )}
                       <div className="flex flex-wrap gap-2 pt-1">
-                        <Link className="btn-ghost" to="/map"><MapPin className="h-4 w-4" aria-hidden />Show on city map</Link>
+                        <Link className="btn-ghost" to="/map" state={{
+                          parkingZoneId: zone.zone_id,
+                          routeEdges: rec?.route_edges ?? [],
+                        }}><MapPin className="h-4 w-4" aria-hidden />Show on city map</Link>
                         <button type="button" className="btn-ghost" disabled title="The simulated city has no geographic coordinates, so no navigation link can be built.">
                           <Navigation className="h-4 w-4" aria-hidden />Open navigation
                         </button>

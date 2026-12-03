@@ -5,9 +5,11 @@ Coordinates are SUMO's own planar metres, NOT latitude/longitude. A frontend mus
 from __future__ import annotations
 
 import json
+import heapq
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 
 def _shape(text: Optional[str]) -> List[List[float]]:
@@ -99,3 +101,135 @@ def load_network(net_file: Path, zones_file: Optional[Path] = None) -> Dict[str,
         out["parking_zones"] = zones if isinstance(zones, list) else [{"id": k, **v} for k, v in zones.items()]
         out["destination"] = z.get("destinations", {}) if isinstance(z, dict) else None
     return out
+
+
+def load_network_from_sumocfg(sumocfg: Path, zones_file: Optional[Path] = None) -> Dict[str, Any]:
+    """Load the real network referenced by a scenario config and its parking-zone metadata."""
+    sumocfg = Path(sumocfg)
+    root = ET.parse(sumocfg).getroot()
+    net = root.find(".//net-file")
+    if net is None or not net.get("value"):
+        raise ValueError(f"no net-file in {sumocfg}")
+    return load_network((sumocfg.parent / net.get("value")).resolve(), zones_file)
+
+
+def parking_route_data(
+    network: Mapping[str, Any], origin_junction: str, traffic_levels: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Route from an actual network junction to each parking-area edge using SUMO geometry."""
+    junctions = {item["id"]: item for item in network.get("junctions", [])}
+    if origin_junction not in junctions:
+        raise ValueError(f"unknown origin junction {origin_junction!r}")
+
+    edges = {item["id"]: item for item in network.get("edges", []) if item.get("id")}
+    adjacency: Dict[str, List[str]] = {}
+    for connection in network.get("connections", []):
+        source, target = connection.get("from_edge"), connection.get("to_edge")
+        if source in edges and target in edges:
+            adjacency.setdefault(source, []).append(target)
+
+    distances: Dict[str, float] = {}
+    previous: Dict[str, str] = {}
+    pending = []
+    for edge in edges.values():
+        if edge.get("from") != origin_junction:
+            continue
+        length = edge.get("length_m")
+        if length is None:
+            length = _polyline_length(edge.get("shape", []))
+        if length is None or length < 0:
+            continue
+        distances[edge["id"]] = float(length)
+        heapq.heappush(pending, (float(length), edge["id"]))
+    while pending:
+        distance, edge_id = heapq.heappop(pending)
+        if distance != distances.get(edge_id):
+            continue
+        for next_id in adjacency.get(edge_id, []):
+            next_edge = edges[next_id]
+            length = next_edge.get("length_m")
+            if length is None:
+                length = _polyline_length(next_edge.get("shape", []))
+            if length is None or length < 0:
+                continue
+            candidate = distance + float(length)
+            if candidate < distances.get(next_id, math.inf):
+                distances[next_id] = candidate
+                previous[next_id] = edge_id
+                heapq.heappush(pending, (candidate, next_id))
+
+    traffic_levels = traffic_levels or {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for zone in network.get("parking_zones", []):
+        lane = zone.get("lane")
+        zone_edge_id = lane.rsplit("_", 1)[0] if lane else None
+        zone_edge = edges.get(zone_edge_id) if zone_edge_id else None
+        if not zone_edge or zone_edge_id not in distances:
+            continue
+
+        edge_path = [zone_edge_id]
+        while edge_path[0] in previous:
+            edge_path.insert(0, previous[edge_path[0]])
+        edge_length = zone_edge.get("length_m")
+        if edge_length is None:
+            edge_length = _polyline_length(zone_edge.get("shape", [])) or 0.0
+        partial = _distance_along_edge(
+            zone_edge.get("shape", []), float(zone["x"]), float(zone["y"]),
+            float(edge_length))
+        route_distance = distances[zone_edge_id] - float(edge_length) + partial
+        observed = [
+            str(traffic_levels[edge_id]).upper()
+            for edge_id in edge_path
+            if str(traffic_levels.get(edge_id, "")).upper() in ("LOW", "MEDIUM", "HIGH")
+        ]
+        severity = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+        coverage = len(observed) / len(edge_path) if edge_path else 0.0
+        route_level = max(observed, key=lambda level: severity[level]) if observed else None
+        traffic_score = (
+            sum({"LOW": 1.0, "MEDIUM": 0.5, "HIGH": 0.0}[level] for level in observed) / len(observed)
+            if observed else None
+        )
+        out[zone["zone_id"]] = {
+            "route_edges": edge_path,
+            "route_distance_m": round(route_distance, 1),
+            "route_congestion_level": route_level,
+            "route_traffic_coverage_pct": round(coverage * 100, 1) if observed else None,
+            "traffic_score": traffic_score,
+        }
+    return out
+
+
+def _polyline_length(shape: List[List[float]]) -> Optional[float]:
+    if len(shape) < 2:
+        return None
+    return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(shape, shape[1:]))
+
+
+def _distance_along_edge(
+    shape: List[List[float]], x: float, y: float, edge_length_m: float,
+) -> float:
+    if len(shape) < 2:
+        return math.hypot(x - shape[0][0], y - shape[0][1]) if shape else 0.0
+
+    lengths = [_segment_length(a, b) for a, b in zip(shape, shape[1:])]
+    total = sum(lengths)
+    if total == 0:
+        return 0.0
+    best_distance = math.inf
+    best_along = 0.0
+    prefix = 0.0
+    for (ax, ay), (bx, by), segment_length in zip(shape, shape[1:], lengths):
+        dx, dy = bx - ax, by - ay
+        denominator = dx * dx + dy * dy
+        fraction = 0.0 if denominator == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / denominator))
+        px, py = ax + fraction * dx, ay + fraction * dy
+        distance = math.hypot(x - px, y - py)
+        if distance < best_distance:
+            best_distance = distance
+            best_along = prefix + fraction * segment_length
+        prefix += segment_length
+    return edge_length_m * best_along / total
+
+
+def _segment_length(a: List[float], b: List[float]) -> float:
+    return math.hypot(b[0] - a[0], b[1] - a[1])
