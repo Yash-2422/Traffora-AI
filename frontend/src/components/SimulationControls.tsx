@@ -1,110 +1,65 @@
-import { Play, Square, StepForward, Loader2, CheckCircle2, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, Play, Square, StepForward, XCircle } from "lucide-react";
 import { useSimulation } from "../hooks/useSimulation";
-import { clock } from "../lib/format";
 import { useAppData } from "../context/AppDataContext";
 
 /**
- * Simulation control bar.
- *
- * Start / Stop / Step map 1:1 onto POST /simulation/start, /simulation/stop and
- * /simulation/step. Buttons are disabled in states the backend would reject
- * (start while running, step while stopped) so no invalid request is sent.
+ * Start / Step / Stop map 1:1 onto POST /simulation/start, /simulation/stop and /simulation/step.
+ * Buttons are disabled in states the backend would reject (start while running, step while stopped),
+ * so no invalid request is sent. Errors from the backend are shown verbatim.
  */
-export function SimulationControls({ compact = false }: { compact?: boolean }) {
+export function SimulationControls() {
   const { status } = useAppData();
   const { start, stop, step, pending, error, notice, canStart, canStop, canStep } = useSimulation();
-
   const running = Boolean(status?.running);
-  const simTime = status?.simulation_time_s;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="chip border-slate-300 bg-slate-50 text-slate-700">
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              running ? "animate-pulse bg-green-600" : "bg-slate-400"
-            }`}
-            aria-hidden
-          />
-          {running ? "Running" : "Stopped"}
-        </span>
-
-        <span className="chip border-slate-300 bg-slate-50 font-mono text-slate-700">
-          t = {clock(simTime)}
-        </span>
-
-        {!compact && (
-          <span className="chip border-slate-300 bg-slate-50 text-slate-500">
-            {status?.pending_events ?? 0} pending · {status?.decisions ?? 0} decisions
-          </span>
-        )}
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void start()}
-            disabled={!canStart}
-            className="btn-primary px-3 py-1.5 text-xs"
-            title={running ? "The simulation is already running" : "Start SUMO and the agents"}
-          >
-            {pending === "start" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            ) : (
-              <Play className="h-3.5 w-3.5" aria-hidden />
-            )}
-            Start
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void step(1)}
-            disabled={!canStep}
-            className="btn-ghost px-3 py-1.5 text-xs"
-            title={running ? "Advance one simulation step" : "Start the simulation first"}
-          >
-            {pending === "step" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            ) : (
-              <StepForward className="h-3.5 w-3.5" aria-hidden />
-            )}
-            Step
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void stop()}
-            disabled={!canStop}
-            className="btn-danger px-3 py-1.5 text-xs"
-            title={running ? "Stop the simulation" : "The simulation is not running"}
-          >
-            {pending === "stop" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            ) : (
-              <Square className="h-3.5 w-3.5" aria-hidden />
-            )}
-            Stop
-          </button>
-        </div>
+    <div className="flex flex-col items-stretch gap-2 sm:items-end">
+      <div className="flex items-center gap-2" role="group" aria-label="Simulation controls">
+        <button
+          type="button"
+          onClick={() => void start()}
+          disabled={!canStart}
+          className="btn-primary h-9 flex-1 sm:flex-none"
+          title={running ? "The simulation is already running" : "Start SUMO and the agents"}
+        >
+          {pending === "start" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+          Start
+        </button>
+        <button
+          type="button"
+          onClick={() => void step(1)}
+          disabled={!canStep}
+          className="btn-ghost h-9 flex-1 sm:flex-none"
+          title={running ? "Advance one simulation step" : "Start the simulation first"}
+        >
+          {pending === "step" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <StepForward className="h-4 w-4" aria-hidden />}
+          Step
+        </button>
+        <button
+          type="button"
+          onClick={() => void stop()}
+          disabled={!canStop}
+          className="btn-danger h-9 flex-1 sm:flex-none"
+          title={running ? "Stop the simulation" : "The simulation is not running"}
+        >
+          {pending === "stop" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
+          Stop
+        </button>
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.07] px-3 py-2"
-        >
-          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" aria-hidden />
-          <p className="text-xs text-red-700">
+        <div role="alert" className="flex max-w-xl items-start gap-2 rounded-lg border border-bad/30 bg-bad/[0.07] px-3 py-2">
+          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-bad" aria-hidden />
+          <p className="text-xs text-bad">
             {error.message}
-            {error.code ? <span className="ml-1 text-red-700/60">({error.code})</span> : null}
+            {error.code ? <span className="ml-1 opacity-60">({error.code})</span> : null}
           </p>
         </div>
       )}
-
       {notice && !error && (
-        <div className="flex items-start gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2">
-          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-600" aria-hidden />
-          <p className="text-xs text-green-700">{notice}</p>
+        <div role="status" className="flex max-w-xl items-start gap-2 rounded-lg border border-ok/25 bg-ok/[0.07] px-3 py-2">
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ok" aria-hidden />
+          <p className="text-xs text-ok">{notice}</p>
         </div>
       )}
     </div>

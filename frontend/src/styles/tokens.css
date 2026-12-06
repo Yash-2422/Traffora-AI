@@ -1,0 +1,88 @@
+/*
+ * Traffora-AI design tokens: the single source of truth for both themes.
+ *
+ * Values are space separated RGB triplets so Tailwind can add opacity
+ * (`bg-brand/10`). Nothing outside this file (and palette.css) defines a theme
+ * colour. Charts, SVG and the map read these through `useThemeColors()`.
+ */
+ :root {
+    color-scheme: light;
+  
+    /* surfaces */
+    --app: 243 245 249;            /* page background */
+    --sidebar: 255 255 255;
+    --surface: 255 255 255;        /* cards */
+    --surface-2: 248 250 252;      /* inset blocks, table heads */
+    --surface-3: 241 245 249;      /* hover */
+  
+    /* text */
+    --ink: 15 23 42;               /* primary, deep navy */
+    --muted: 100 116 139;          /* secondary */
+    --faint: 148 163 184;          /* tertiary / placeholder */
+  
+    /* lines */
+    --line: 226 232 240;
+    --line-strong: 203 213 225;
+  
+    /* brand + status */
+    --brand: 37 99 235;
+    --brand-strong: 29 78 216;
+    --brand-soft: 239 246 255;
+    --ok: 22 163 74;     --ok-soft: 240 253 244;
+    --warn: 217 119 6;   --warn-soft: 255 251 235;
+    --bad: 220 38 38;    --bad-soft: 254 242 242;
+    --info: 2 132 199;   --info-soft: 240 249 255;
+    --violet: 124 58 237;
+  
+    /* map */
+    --map-bg: 238 242 247;
+    --map-road: 148 163 184;
+    --map-road-edge: 100 116 139;
+    --map-connector: 133 148 168;
+    --map-marking: 255 255 255;
+    --map-junction: 133 148 168;
+    --map-vehicle: 37 99 235;
+    --map-vehicle-edge: 23 37 84;
+  
+    /* elevation */
+    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+    --shadow-pop: 0 10px 30px -8px rgb(15 23 42 / 0.18), 0 2px 6px rgb(15 23 42 / 0.06);
+  }
+  
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  
+    --app: 11 17 32;
+    --sidebar: 14 21 38;
+    --surface: 18 27 45;
+    --surface-2: 23 34 56;
+    --surface-3: 30 43 69;
+  
+    --ink: 230 237 247;
+    --muted: 147 161 184;
+    --faint: 100 116 139;
+  
+    --line: 36 49 74;
+    --line-strong: 51 66 95;
+  
+    --brand: 59 130 246;
+    --brand-strong: 96 165 250;
+    --brand-soft: 20 38 74;
+    --ok: 52 211 153;    --ok-soft: 16 44 38;
+    --warn: 251 191 36;  --warn-soft: 52 40 14;
+    --bad: 248 113 113;  --bad-soft: 58 26 31;
+    --info: 56 189 248;  --info-soft: 14 42 62;
+    --violet: 167 139 250;
+  
+    --map-bg: 9 15 29;
+    --map-road: 43 58 85;
+    --map-road-edge: 74 94 130;
+    --map-connector: 52 69 100;
+    --map-marking: 120 138 170;
+    --map-junction: 52 69 100;
+    --map-vehicle: 96 165 250;
+    --map-vehicle-edge: 219 234 254;
+  
+    --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px rgb(0 0 0 / 0.35);
+    --shadow-pop: 0 14px 34px -8px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.35);
+  }

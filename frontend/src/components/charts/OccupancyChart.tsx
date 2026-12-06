@@ -1,32 +1,25 @@
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ParkingZone } from "../../lib/types";
-import { EmptyBlock } from "../AsyncState";
+import { useThemeColors } from "../../theme/useThemeColors";
+import { EmptyState } from "../AsyncState";
+import { chartStyles } from "./chartTheme";
 
-function barColor(pct: number): string {
-  if (pct >= 90) return "#DC2626";
-  if (pct >= 70) return "#D97706";
-  return "#16A34A";
-}
-
+/** Measured occupancy per parking zone. Colour follows the same 70% / 90% thresholds as the rest of the UI. */
 export function OccupancyChart({ zones, height = 240 }: { zones: ParkingZone[]; height?: number }) {
+  const colors = useThemeColors();
+  const s = chartStyles(colors);
+
   if (!zones.length) {
     return (
-      <EmptyBlock
+      <EmptyState
+        compact
         title="No parking zones reported"
-        description="The orchestrator reports zones only after the simulation has started and ParkSense has sampled occupancy."
+        description="Zones appear after the simulation has started and ParkSense has sampled occupancy."
       />
     );
   }
 
+  const color = (pct: number) => (pct >= 90 ? colors.bad : pct >= 70 ? colors.warn : colors.brand);
   const data = zones.map((zone) => ({
     name: zone.zone_id,
     label: zone.name || zone.zone_id,
@@ -38,36 +31,21 @@ export function OccupancyChart({ zones, height = 240 }: { zones: ParkingZone[]; 
   return (
     <div style={{ height }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
-          <CartesianGrid stroke="#E2E8F0" vertical={false} />
-          <XAxis dataKey="name" stroke="#94A3B8" tick={{ fontSize: 10, fill: "#64748b" }} />
-          <YAxis
-            domain={[0, 100]}
-            stroke="#94A3B8"
-            tick={{ fontSize: 10, fill: "#64748b" }}
-            width={44}
-            tickFormatter={(value: number) => `${value}%`}
-          />
+        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -14 }}>
+          <CartesianGrid stroke={s.grid} strokeDasharray="3 4" vertical={false} />
+          <XAxis dataKey="name" tick={s.axisTick} axisLine={s.axisLine} tickLine={false} />
+          <YAxis domain={[0, 100]} tick={s.axisTick} axisLine={false} tickLine={false} width={44} tickFormatter={(value: number) => `${value}%`} />
           <Tooltip
-            cursor={{ fill: "#F1F5F9" }}
-            contentStyle={{
-              backgroundColor: "#FFFFFF",
-              border: "1px solid #E2E8F0",
-              borderRadius: 8,
-              fontSize: 12,
-              color: "#202938",
-            }}
+            {...s.tooltip}
+            cursor={s.cursor}
             formatter={(value, _name, item) => {
               const payload = item?.payload as { available?: number; capacity?: number; label?: string };
-              return [
-                `${Number(value).toFixed(1)}% · ${payload?.available ?? "—"}/${payload?.capacity ?? "—"} free`,
-                payload?.label ?? "Occupancy",
-              ];
+              return [`${Number(value).toFixed(1)}% · ${payload?.available ?? "—"}/${payload?.capacity ?? "—"} free`, payload?.label ?? "Occupancy"];
             }}
           />
-          <Bar dataKey="occupancy" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="occupancy" radius={[6, 6, 0, 0]} maxBarSize={44} isAnimationActive={false}>
             {data.map((entry) => (
-              <Cell key={entry.name} fill={barColor(entry.occupancy)} />
+              <Cell key={entry.name} fill={color(entry.occupancy)} />
             ))}
           </Bar>
         </BarChart>

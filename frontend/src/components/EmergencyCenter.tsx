@@ -81,7 +81,7 @@ export function EmergencyCenter({ vehicles, events, decisions, signals, signalHi
             <p className="stat-label">Recent rejections (reason from the validator)</p>
             <ul className="mt-1 space-y-1 text-xs text-ink">
               {recentRejected.map((a) => (
-                <li key={a.action_id} className="rounded border border-line bg-white p-2">
+                <li key={a.action_id} className="rounded border border-line bg-surface p-2">
                   <span className="font-mono">{a.tls_id} · {a.kind ?? a.action_type}</span>
                   <span className="ml-2 text-muted">{a.validation?.message ?? "no reason recorded"}</span>
                 </li>
@@ -106,7 +106,7 @@ export function EmergencyCenter({ vehicles, events, decisions, signals, signalHi
                 return (
                   <li key={t}>
                     <button type="button" onClick={() => setPicked(t)} aria-pressed={t === tls}
-                      className={`chip ${t === tls ? "border-brand bg-brand-soft text-brand" : "border-line bg-white text-ink"}`}>
+                      className={`chip ${t === tls ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-ink"}`}>
                       {t}{finished ? " · passed" : current ? " · current" : active ? " · priority requested" : " · upcoming"}{eta != null ? ` · ETA ${duration(eta)}` : ""}
                     </button>
                   </li>
@@ -141,7 +141,7 @@ export function EmergencyCenter({ vehicles, events, decisions, signals, signalHi
                 {allActions(decisions).filter((a) => a.tls_id === tls).slice(0, 10).map((a) => {
                   const stage = actionStage(a);
                   return (
-                    <li key={a.action_id} className="flex flex-wrap items-center gap-2 rounded border border-line bg-white p-2">
+                    <li key={a.action_id} className="flex flex-wrap items-center gap-2 rounded border border-line bg-surface p-2">
                       <StatusPill tone={stage === "applied" ? "good" : stage === "rejected" ? "bad" : stage === "approved" ? "info" : "neutral"}>{STAGE_LABEL[stage]}</StatusPill>
                       <span className="font-mono text-ink">{a.kind ?? a.action_type}</span>
                       <span className="text-muted">{a.validation?.message || a.reason}</span>
@@ -159,7 +159,7 @@ export function EmergencyCenter({ vehicles, events, decisions, signals, signalHi
 
 function Counter({ label, value, tone }: { label: string; value: number; tone?: "ok" | "bad" }) {
   return (
-    <div className="rounded-md border border-line bg-white p-3">
+    <div className="rounded-md border border-line bg-surface p-3">
       <p className="stat-label">{label}</p>
       <p className={`stat-value ${tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : ""}`}>{int(value)}</p>
     </div>

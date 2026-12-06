@@ -1,6 +1,6 @@
 import type { Approach, Compass, Light } from "../lib/derive";
+import { useThemeColors } from "../theme/useThemeColors";
 
-const COLOR: Record<Light, string> = { green: "#16A34A", yellow: "#D97706", red: "#DC2626" };
 const LABEL: Record<Light, string> = { green: "Green", yellow: "Yellow", red: "Red" };
 const NAMES: Record<Compass, string> = { N: "North", E: "East", S: "South", W: "West" };
 
@@ -24,6 +24,8 @@ const POS: Record<Compass, { x: number; y: number; lx: number; ly: number; ancho
  * diagram shows grey placeholders and says so. It never colours more than the lights SUMO reports.
  */
 export function IntersectionDiagram({ junctionId, approaches, phaseKind, remainingS }: Props) {
+  const tc = useThemeColors();
+  const COLOR: Record<Light, string> = { green: tc.ok, yellow: tc.warn, red: tc.bad };
   const live = approaches !== null;
   const byCompass = new Map(approaches?.map((a) => [a.compass, a]));
   const allGreen = live && (["N", "E", "S", "W"] as Compass[]).every((c) => byCompass.get(c)?.light === "green");
@@ -31,42 +33,42 @@ export function IntersectionDiagram({ junctionId, approaches, phaseKind, remaini
   return (
     <figure className="m-0">
       <svg viewBox="0 0 300 310" className="mx-auto w-full max-w-sm" role="img" aria-label={`Intersection ${junctionId}`}>
-        <rect width="300" height="310" fill="#F8FAFC" />
+        <rect width="300" height="310" fill={tc.mapBg} />
         {/* roads */}
-        <rect x="122" y="0" width="56" height="310" fill="#E2E8F0" />
-        <rect x="0" y="122" width="300" height="56" fill="#E2E8F0" />
-        <rect x="122" y="122" width="56" height="56" fill="#CBD5E1" />
+        <rect x="122" y="0" width="56" height="310" fill={tc.mapRoad} />
+        <rect x="0" y="122" width="300" height="56" fill={tc.mapRoad} />
+        <rect x="122" y="122" width="56" height="56" fill={tc.mapJunction} />
         {/* lane markings */}
-        <line x1="150" y1="0" x2="150" y2="118" stroke="#fff" strokeWidth="2" strokeDasharray="8 6" />
-        <line x1="150" y1="182" x2="150" y2="310" stroke="#fff" strokeWidth="2" strokeDasharray="8 6" />
-        <line x1="0" y1="150" x2="118" y2="150" stroke="#fff" strokeWidth="2" strokeDasharray="8 6" />
-        <line x1="182" y1="150" x2="300" y2="150" stroke="#fff" strokeWidth="2" strokeDasharray="8 6" />
+        <line x1="150" y1="0" x2="150" y2="118" stroke={tc.mapMarking} strokeWidth="2" strokeDasharray="8 6" />
+        <line x1="150" y1="182" x2="150" y2="310" stroke={tc.mapMarking} strokeWidth="2" strokeDasharray="8 6" />
+        <line x1="0" y1="150" x2="118" y2="150" stroke={tc.mapMarking} strokeWidth="2" strokeDasharray="8 6" />
+        <line x1="182" y1="150" x2="300" y2="150" stroke={tc.mapMarking} strokeWidth="2" strokeDasharray="8 6" />
         {/* stop lines */}
-        <line x1="122" y1="118" x2="150" y2="118" stroke="#64748B" strokeWidth="3" />
-        <line x1="150" y1="182" x2="178" y2="182" stroke="#64748B" strokeWidth="3" />
-        <line x1="118" y1="150" x2="118" y2="178" stroke="#64748B" strokeWidth="3" />
-        <line x1="182" y1="122" x2="182" y2="150" stroke="#64748B" strokeWidth="3" />
+        <line x1="122" y1="118" x2="150" y2="118" stroke={tc.muted} strokeWidth="3" />
+        <line x1="150" y1="182" x2="178" y2="182" stroke={tc.muted} strokeWidth="3" />
+        <line x1="118" y1="150" x2="118" y2="178" stroke={tc.muted} strokeWidth="3" />
+        <line x1="182" y1="122" x2="182" y2="150" stroke={tc.muted} strokeWidth="3" />
 
         {(["N", "E", "S", "W"] as Compass[]).map((c) => {
           const a = byCompass.get(c);
           const p = POS[c];
-          const fill = a ? COLOR[a.light] : "#CBD5E1";
+          const fill = a ? COLOR[a.light] : tc.line;
           return (
             <g key={c}>
-              <circle cx={p.x} cy={p.y} r="11" fill={fill} stroke="#202938" strokeWidth="2" />
+              <circle cx={p.x} cy={p.y} r="11" fill={fill} stroke={tc.ink} strokeWidth="2" />
               {a?.fromAmbulance && (
                 <g>
-                  <circle cx={p.x} cy={p.y} r="18" fill="none" stroke="#DC2626" strokeWidth="2" strokeDasharray="3 3" />
-                  <text x={p.lx} y={p.ly + 14} textAnchor={p.anchor} fontSize="11" fontWeight="700" fill="#DC2626">Ambulance approach</text>
+                  <circle cx={p.x} cy={p.y} r="18" fill="none" stroke={tc.bad} strokeWidth="2" strokeDasharray="3 3" />
+                  <text x={p.lx} y={p.ly + 14} textAnchor={p.anchor} fontSize="11" fontWeight="700" fill={tc.bad}>Ambulance approach</text>
                 </g>
               )}
-              <text x={p.lx} y={p.ly} textAnchor={p.anchor} fontSize="12" fontWeight="600" fill="#202938">
+              <text x={p.lx} y={p.ly} textAnchor={p.anchor} fontSize="12" fontWeight="600" fill={tc.ink}>
                 {NAMES[c]}{a ? ` · ${LABEL[a.light]}` : ""}
               </text>
             </g>
           );
         })}
-        <text x="150" y="154" textAnchor="middle" fontSize="12" fontWeight="700" fill="#202938">{junctionId}</text>
+        <text x="150" y="154" textAnchor="middle" fontSize="12" fontWeight="700" fill={tc.ink}>{junctionId}</text>
       </svg>
       <figcaption className="mt-2 space-y-1 text-center text-xs text-muted">
         {live ? (

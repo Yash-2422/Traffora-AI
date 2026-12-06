@@ -10,6 +10,8 @@ export interface MetricSample {
   arrived: number | null;
   occupancy: number | null;
   vehicles: number | null;
+  speed: number | null;
+  congested: number | null;
 }
 
 const MAX_POINTS = 240;
@@ -45,7 +47,7 @@ function buildSamples(
   if (!metrics) return buffer.slice();
 
   const t = metrics.simulation_time_s;
-  const key = `${t}|${metrics.average_waiting_time_s}|${metrics.average_queue_length_m}|${metrics.average_travel_time_s}|${metrics.vehicles_departed}|${metrics.vehicles_arrived}|${metrics.parking_occupancy_pct}`;
+  const key = `${cityState?.traffic?.average_speed_mps}|${cityState?.traffic?.congested_junctions?.length}|${t}|${metrics.average_waiting_time_s}|${metrics.average_queue_length_m}|${metrics.average_travel_time_s}|${metrics.vehicles_departed}|${metrics.vehicles_arrived}|${metrics.parking_occupancy_pct}`;
 
   if (key !== lastKey) {
     lastKey = key;
@@ -58,6 +60,8 @@ function buildSamples(
       arrived: metrics.vehicles_arrived ?? null,
       occupancy: metrics.parking_occupancy_pct ?? cityState?.parking?.overall_occupancy_pct ?? null,
       vehicles: cityState?.traffic?.vehicle_count ?? null,
+      speed: cityState?.traffic?.average_speed_mps ?? null,
+      congested: cityState?.traffic?.congested_junctions?.length ?? null,
     };
     buffer.push(sample);
     if (buffer.length > MAX_POINTS) buffer.splice(0, buffer.length - MAX_POINTS);

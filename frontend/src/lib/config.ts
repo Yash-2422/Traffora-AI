@@ -45,3 +45,10 @@ export const AGENT_DESCRIPTIONS: Record<string, string> = {
   green_corridor: "Emergency vehicle detection and signal preemption",
   park_sense: "Parking occupancy, demand prediction and recommendations",
 };
+
+/** What each agent is responsible for, as documented in the repository README. */
+export const AGENT_RESPONSIBILITIES: Record<string, string[]> = {
+  traffic_mind: ["Traffic monitoring", "Congestion intelligence", "Signal timing advice"],
+  green_corridor: ["Emergency response", "Route-based signal priority"],
+  park_sense: ["Parking availability", "Demand intelligence", "Parking recommendations"],
+};

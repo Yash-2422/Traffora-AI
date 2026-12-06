@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Marker, Tooltip } from "react-leaflet";
 import L from "leaflet";
 import type { VehicleSnapshot } from "../lib/types";
+import type { ThemeColors } from "../theme/useThemeColors";
 
 type VehicleKind = "car" | "bus" | "truck" | "emergency";
 
@@ -10,6 +11,7 @@ interface Props {
   onSelect: (vehicleId: string) => void;
   selectedVehicleId: string | null;
   emergencyVehicleIds?: string[];
+  colors: ThemeColors;
 }
 
 function vehicleKind(vehicle: VehicleSnapshot, emergency: boolean): VehicleKind {
@@ -20,9 +22,9 @@ function vehicleKind(vehicle: VehicleSnapshot, emergency: boolean): VehicleKind 
   return "car";
 }
 
-function vehicleIcon(kind: VehicleKind, selected: boolean): L.DivIcon {
-  const body = kind === "emergency" ? "#FFFFFF" : kind === "bus" ? "#F59E0B" : kind === "truck" ? "#0F766E" : "#2563EB";
-  const stroke = selected ? "#7C3AED" : kind === "emergency" ? "#DC2626" : "#172554";
+function vehicleIcon(kind: VehicleKind, selected: boolean, colors: ThemeColors): L.DivIcon {
+  const body = kind === "emergency" ? "#FFFFFF" : kind === "bus" ? "#F59E0B" : kind === "truck" ? "#0F766E" : colors.mapVehicle;
+  const stroke = selected ? colors.violet : kind === "emergency" ? "#DC2626" : colors.mapVehicleEdge;
   const dimensions = kind === "car" ? [20, 32] : [24, 38];
   const vehicleBody = kind === "truck"
     ? `<rect x="7" y="2" width="18" height="22" rx="3" fill="${body}" stroke="${stroke}" stroke-width="2"/><path d="M7 25h18v7H7z" fill="#CBD5E1" stroke="${stroke}" stroke-width="2"/><path d="M10 5h12v7H10z" fill="#BFDBFE"/>`
@@ -47,6 +49,7 @@ interface VehicleMarkerProps {
   selected: boolean;
   register: (vehicleId: string, marker: L.Marker | null) => void;
   onSelect: (vehicleId: string) => void;
+  colors: ThemeColors;
 }
 
 const VehicleMarker = memo(function VehicleMarker({
@@ -55,13 +58,14 @@ const VehicleMarker = memo(function VehicleMarker({
   selected,
   register,
   onSelect,
+  colors,
 }: VehicleMarkerProps) {
   const [initialPosition] = useState<[number, number]>(() => [vehicle.y, vehicle.x]);
   const markerRef = useCallback((marker: L.Marker | null) => {
     register(vehicle.vehicle_id, marker);
   }, [register, vehicle.vehicle_id]);
   const kind = vehicleKind(vehicle, emergency);
-  const icon = useMemo(() => vehicleIcon(kind, selected), [kind, selected]);
+  const icon = useMemo(() => vehicleIcon(kind, selected, colors), [kind, selected, colors]);
 
   return (
     <Marker
@@ -79,7 +83,7 @@ const VehicleMarker = memo(function VehicleMarker({
   );
 });
 
-export function LiveVehicleLayer({ vehicles, onSelect, selectedVehicleId, emergencyVehicleIds = [] }: Props) {
+export function LiveVehicleLayer({ vehicles, onSelect, selectedVehicleId, emergencyVehicleIds = [], colors }: Props) {
   const emergencyIds = useMemo(() => new Set(emergencyVehicleIds), [emergencyVehicleIds]);
   const markers = useRef(new Map<string, L.Marker>());
   const angles = useRef(new Map<string, number>());
@@ -153,6 +157,7 @@ export function LiveVehicleLayer({ vehicles, onSelect, selectedVehicleId, emerge
           selected={vehicle.vehicle_id === selectedVehicleId}
           register={register}
           onSelect={onSelect}
+          colors={colors}
         />
       ))}
     </>

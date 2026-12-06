@@ -58,13 +58,13 @@ export function EmergencyCommandPanel({ vehicle, snapshot, decision }: Props) {
       actions={vehicle ? <StatusPill tone="bad" dot>Active</StatusPill> : <StatusPill>Standby</StatusPill>}
     >
       {!vehicle ? (
-        <p className="text-xs text-slate-500">No active GreenCorridor emergency vehicle is reported.</p>
+        <p className="text-xs text-muted">No active GreenCorridor emergency vehicle is reported.</p>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Ambulance className="h-4 w-4 shrink-0 text-red-600" aria-hidden />
-            <span className="font-mono text-sm font-semibold text-slate-900">{vehicle.vehicle_id}</span>
-            <span className="ml-auto font-mono text-[10px] text-slate-500">t={clock(snapshot?.sim_time_s ?? vehicle.timestamp_s)}</span>
+            <Ambulance className="h-4 w-4 shrink-0 text-bad" aria-hidden />
+            <span className="font-mono text-sm font-semibold text-ink">{vehicle.vehicle_id}</span>
+            <span className="ml-auto font-mono text-[10px] text-muted">t={clock(snapshot?.sim_time_s ?? vehicle.timestamp_s)}</span>
           </div>
 
           <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
@@ -75,42 +75,42 @@ export function EmergencyCommandPanel({ vehicle, snapshot, decision }: Props) {
           </dl>
 
           <div>
-            <p className="text-[10px] uppercase tracking-[0.12em] text-slate-500">
+            <p className="text-[10px] uppercase tracking-[0.12em] text-muted">
               {snapshot?.route_edges.length ? "Current SUMO route" : "GreenCorridor-reported route"}
             </p>
             {route.length ? (
-              <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-slate-700">
+              <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-ink">
                 {route.join(" → ")}
               </p>
             ) : (
-              <p className="mt-1 text-xs text-slate-500">Route not reported by either source.</p>
+              <p className="mt-1 text-xs text-muted">Route not reported by either source.</p>
             )}
           </div>
 
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5">
+          <div className="rounded-md border border-line bg-surface-2 p-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-500">Priority status</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-muted">Priority status</span>
               {action && <StatusPill tone={action.tone}>{action.label}</StatusPill>}
               {!action && <StatusPill>{actionSummary(null, vehicle.vehicle_id).label}</StatusPill>}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+            <p className="mt-1 text-[11px] leading-relaxed text-ink">
               {action?.detail ?? actionSummary(null, vehicle.vehicle_id).detail}
             </p>
           </div>
 
-          <div className="border-t border-slate-200 pt-2">
-            <p className="text-[10px] uppercase tracking-[0.12em] text-slate-500">Latest matching decision</p>
+          <div className="border-t border-line pt-2">
+            <p className="text-[10px] uppercase tracking-[0.12em] text-muted">Latest matching decision</p>
             {decision ? (
               <>
-                <p className="mt-1 font-mono text-[10px] text-slate-500">
+                <p className="mt-1 font-mono text-[10px] text-muted">
                   {decision.decision_type} · t={clock(decision.timestamp_s)}
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-700">
+                <p className="mt-1 text-[11px] leading-relaxed text-ink">
                   {decision.explanation || "No decision explanation was reported."}
                 </p>
               </>
             ) : (
-              <p className="mt-1 text-xs text-slate-500">No matching decision is present in the retained decision history.</p>
+              <p className="mt-1 text-xs text-muted">No matching decision is present in the retained decision history.</p>
             )}
           </div>
         </div>
@@ -122,8 +122,8 @@ export function EmergencyCommandPanel({ vehicle, snapshot, decision }: Props) {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="mt-0.5 truncate font-mono text-slate-800" title={value}>{value}</dd>
+      <dt className="text-muted">{label}</dt>
+      <dd className="mt-0.5 truncate font-mono text-ink" title={value}>{value}</dd>
     </div>
   );
 }

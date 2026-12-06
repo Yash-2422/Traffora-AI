@@ -1,376 +1,241 @@
-import {
-  Activity,
-  Car,
-  CheckCircle2,
-  Clock,
-  Gauge as GaugeIcon,
-  Route,
-  Siren,
-  Timer,
-  Truck,
-} from "lucide-react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
+import { Activity, ArrowUpRight, CircleParking, Clock, Gauge, Car, ShieldCheck, Siren, TrafficCone, Users } from "lucide-react";
 import { useAppData } from "../context/AppDataContext";
-import { AsyncSection } from "../components/AsyncState";
-import { Panel } from "../components/Panel";
-import { StatCard } from "../components/StatCard";
-import { StatusPill, healthTone, levelTone } from "../components/StatusPill";
-import { AGENT_DESCRIPTIONS, AGENT_LABELS } from "../lib/config";
+import { useMetricHistory } from "../hooks/useMetricHistory";
 import { activeEmergencyVehicles } from "../lib/derive";
-import { EMPTY, agentLabel, clock, duration, int, isNumber, num, pct, titleCase } from "../lib/format";
+import { buildActivity } from "../lib/activity";
+import { EMPTY, int, isNumber, num, pct, titleCase, clock, timeOfDay } from "../lib/format";
+import { PageHeader } from "../components/PageHeader";
+import { Panel } from "../components/Panel";
+import { ErrorState } from "../components/AsyncState";
+import { MetricCard, type MetricTone } from "../components/ui/MetricCard";
+import { MetricRowSkeleton } from "../components/ui/Skeleton";
+import { AgentCard } from "../components/ui/AgentCard";
+import { ChartCard } from "../components/ui/ChartCard";
+import { EventTimeline } from "../components/ui/EventTimeline";
+import { StatusBadge } from "../components/ui/StatusBadge";
+import { TrendChart } from "../components/charts/TrendChart";
+import { DonutChart } from "../components/charts/DonutChart";
+import { BarsChart } from "../components/charts/BarsChart";
+import { OccupancyChart } from "../components/charts/OccupancyChart";
+import { LiveMap } from "../components/map/LiveMap";
+import { DEFAULT_LAYERS } from "../components/map/layers";
+import { agentLabel } from "../lib/format";
+
+const LEVEL_TONE: Record<string, MetricTone> = { LOW: "good", MEDIUM: "warn", HIGH: "bad" };
 
 export function Overview() {
-  const { status, metrics, agents, cityState, loading, error, refresh } = useAppData();
+  const { status, cityState, agents, events, decisions, parking, metrics, loading, error, lastUpdated, refresh } = useAppData();
+  const history = useMetricHistory();
 
   const running = Boolean(status?.running);
   const traffic = cityState?.traffic ?? null;
-  const parking = cityState?.parking ?? null;
-  const latest = cityState?.latest_decision ?? null;
-  const emergencies = cityState?.emergency_vehicles ?? [];
-  const activeEmergencies = activeEmergencyVehicles(emergencies, running && Boolean(cityState?.simulation_running));
+  const parkingState = parking?.parking ?? cityState?.parking ?? null;
+  const activeEmergencies = activeEmergencyVehicles(cityState?.emergency_vehicles ?? [], running && Boolean(cityState?.simulation_running));
 
-  const measured = (value: number | null | undefined) => !isNumber(value);
+  const levels = traffic?.junction_levels ?? {};
+  const junctionCount = Object.keys(levels).length;
+  const congested = traffic?.congested_junctions?.length ?? 0;
+  const speedKmh = isNumber(traffic?.average_speed_mps) ? traffic.average_speed_mps * 3.6 : null;
+
+  const agentList = agents.length ? agents : cityState?.agents ?? [];
+  const agentsUp = agentList.filter((a) => a.available).length;
+
+  // Vehicle distribution: real counts of the vehicles TraCI currently reports, grouped by SUMO vehicle type.
+  const distribution = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const vehicle of running ? cityState?.vehicles ?? [] : []) {
+      const key = vehicle.is_emergency ? "Emergency" : titleCase(vehicle.vehicle_class ?? vehicle.vehicle_type ?? "Unclassified");
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([name, value]) => ({ name, value, color: name === "Emergency" ? "rgb(var(--bad))" : undefined }));
+  }, [running, cityState?.vehicles]);
+
+  // Agent activity: how many of the loaded events each agent produced.
+  const agentActivity = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const event of events) counts.set(event.source_agent, (counts.get(event.source_agent) ?? 0) + 1);
+    return [...counts.entries()].map(([name, value]) => ({ name: agentLabel(name), value }));
+  }, [events]);
+
+  const activity = useMemo(() => buildActivity(events, decisions, 9), [events, decisions]);
+  const safety = metrics?.safety;
+  const first = loading && !cityState && !status;
 
   return (
-    <div className="space-y-4">
-      <AsyncSection loading={loading && !status} error={error && !status ? error : null} onRetry={refresh}>
-        <div className="space-y-4">
-          {/* Headline metrics */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-            <StatCard
-              label="Vehicles departed"
-              value={int(metrics?.vehicles_departed)}
-              icon={Truck}
-              unavailable={!isNumber(metrics?.vehicles_departed)}
-              hint="From SUMO, cumulative"
-            />
-            <StatCard
-              label="Vehicles arrived"
-              value={int(metrics?.vehicles_arrived)}
-              icon={CheckCircle2}
-              tone="good"
-              unavailable={!isNumber(metrics?.vehicles_arrived)}
-              hint="Completed trips"
-            />
-            <StatCard
-              label="Avg waiting time"
-              value={num(metrics?.average_waiting_time_s)}
-              unit="s"
-              icon={Clock}
-              unavailable={measured(metrics?.average_waiting_time_s)}
-              hint="Mean over collected samples"
-            />
-            <StatCard
-              label="Avg queue length"
-              value={num(metrics?.average_queue_length_m)}
-              unit="m"
-              icon={Route}
-              unavailable={measured(metrics?.average_queue_length_m)}
-              hint="Mean over collected samples"
-            />
-            <StatCard
-              label="Avg travel time"
-              value={num(metrics?.average_travel_time_s)}
-              unit="s"
-              icon={Timer}
-              unavailable={measured(metrics?.average_travel_time_s)}
-              hint="Completed trips only"
-            />
-            <StatCard
-              label="Parking occupancy"
-              value={num(metrics?.parking_occupancy_pct)}
-              unit="%"
-              icon={Car}
-              tone={
-                !isNumber(metrics?.parking_occupancy_pct)
-                  ? "default"
-                  : metrics.parking_occupancy_pct >= 90
-                    ? "bad"
-                    : metrics.parking_occupancy_pct >= 70
-                      ? "warn"
-                      : "good"
-              }
-              unavailable={measured(metrics?.parking_occupancy_pct)}
-              hint="Across all zones"
-            />
-          </div>
+    <>
+      <PageHeader
+        title="Smart City Overview"
+        subtitle="Real-time intelligence for urban mobility operations."
+        meta={
+          <>
+            <StatusBadge tone={running ? "good" : "neutral"} dot pulse={running}>
+              {running ? "Simulation running" : "Simulation stopped"}
+            </StatusBadge>
+            <StatusBadge>
+              <Clock className="h-3 w-3" aria-hidden />
+              t = {clock(status?.simulation_time_s)}
+            </StatusBadge>
+            <span className="text-[11px] text-muted">
+              Last updated {lastUpdated ? timeOfDay(new Date(lastUpdated).toISOString()) : EMPTY}
+              {status?.config?.seed != null ? ` · seed ${String(status.config.seed)}` : ""}
+            </span>
+          </>
+        }
+      />
 
-          <div className="grid gap-4 xl:grid-cols-3">
-            {/* Simulation status */}
-            <Panel title="Simulation status">
-              <dl className="space-y-2.5 text-sm">
-                <Row label="State">
-                  <StatusPill tone={running ? "good" : "neutral"} dot>
-                    {running ? "Running" : "Stopped"}
-                  </StatusPill>
-                </Row>
-                <Row label="Simulation clock">
-                  <span className="font-mono text-slate-800">{clock(status?.simulation_time_s)}</span>
-                </Row>
-                <Row label="Steps executed">
-                  <span className="font-mono text-slate-800">{int(metrics?.steps)}</span>
-                </Row>
-                <Row label="Decisions recorded">
-                  <span className="font-mono text-slate-800">{int(status?.decisions)}</span>
-                </Row>
-                <Row label="Pending events">
-                  <span className="font-mono text-slate-800">{int(status?.pending_events)}</span>
-                </Row>
-                <Row label="Agent availability">
-                  <span className="font-mono text-slate-800">
-                    {pct(metrics?.agent_availability_pct)}
-                  </span>
-                </Row>
-                <Row label="Orchestrator latency">
-                  <span className="font-mono text-slate-800">
-                    {isNumber(metrics?.orchestrator_processing_latency_ms)
-                      ? `${metrics.orchestrator_processing_latency_ms.toFixed(1)} ms`
-                      : EMPTY}
-                  </span>
-                </Row>
-                <Row label="Accepted / rejected">
-                  <span className="font-mono text-slate-800">
-                    {int(metrics?.accepted_decisions)} / {int(metrics?.rejected_decisions)}
-                  </span>
-                </Row>
-              </dl>
+      {error && !cityState && (
+        <div className="mb-4">
+          <ErrorState error={error} onRetry={() => void refresh()} />
+        </div>
+      )}
 
-            </Panel>
+      {/* KPIs */}
+      {first ? (
+        <MetricRowSkeleton />
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <MetricCard
+            label="Active vehicles"
+            icon={Car}
+            tone="accent"
+            value={int(traffic?.vehicle_count)}
+            unavailable={!isNumber(traffic?.vehicle_count)}
+            hint={isNumber(metrics?.vehicles_departed) ? `${int(metrics?.vehicles_departed)} departed · ${int(metrics?.vehicles_arrived)} arrived` : "From SUMO via TraCI"}
+            trend={history.map((h) => h.vehicles)}
+          />
+          <MetricCard
+            label="Average traffic speed"
+            icon={Gauge}
+            value={num(speedKmh, 1)}
+            unit="km/h"
+            unavailable={speedKmh === null}
+            hint={isNumber(traffic?.average_speed_mps) ? `${num(traffic.average_speed_mps, 1)} m/s measured` : "No vehicles measured yet"}
+            trend={history.map((h) => h.speed)}
+          />
+          <MetricCard
+            label="Congestion level"
+            icon={TrafficCone}
+            tone={LEVEL_TONE[(traffic?.congestion_level ?? "").toUpperCase()] ?? "default"}
+            value={traffic ? titleCase(traffic.congestion_level) : EMPTY}
+            unavailable={!traffic}
+            hint={junctionCount ? `${congested} of ${junctionCount} junctions congested` : "TrafficMind has not reported junctions"}
+            trend={history.map((h) => h.congested)}
+          />
+          <MetricCard
+            label="Active emergency vehicles"
+            icon={Siren}
+            tone={activeEmergencies.length ? "bad" : "default"}
+            value={String(activeEmergencies.length)}
+            hint={activeEmergencies.length ? activeEmergencies.map((v) => v.vehicle_id).join(", ") : "None in the network"}
+          />
+          <MetricCard
+            label="Parking availability"
+            icon={CircleParking}
+            value={parkingState ? int(parkingState.total_available) : EMPTY}
+            unit={parkingState ? `/ ${int(parkingState.total_capacity)} spaces` : undefined}
+            unavailable={!parkingState}
+            hint={parkingState ? `${pct(parkingState.overall_occupancy_pct)} occupied across ${parkingState.zones.length} zones` : "Not reported yet"}
+            trend={history.map((h) => h.occupancy)}
+          />
+          <MetricCard
+            label="Active AI agents"
+            icon={Users}
+            tone={agentList.length === 0 ? "default" : agentsUp === agentList.length ? "good" : "warn"}
+            value={agentList.length ? `${agentsUp}/${agentList.length}` : EMPTY}
+            unavailable={agentList.length === 0}
+            hint={isNumber(metrics?.agent_availability_pct) ? `${num(metrics?.agent_availability_pct, 0)}% availability` : "Registered after the simulation starts"}
+          />
+        </div>
+      )}
 
-            {/* Agent availability */}
-            <Panel
-              title="Agent availability"
-              actions={
-                <Link to="/orchestrator" className="text-[11px] font-medium text-accent hover:underline">
-                  Details
-                </Link>
-              }
-            >
-              <ul className="space-y-2.5">
-                {agents.length === 0 && (
-                  <li className="text-xs text-slate-500">
-                    No agents registered yet. Start the simulation to initialise them.
-                  </li>
-                )}
-                {agents.map((agent) => (
-                  <li
-                    key={agent.agent}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-slate-800">
-                        {AGENT_LABELS[agent.agent] ?? agentLabel(agent.agent)}
-                      </span>
-                      <StatusPill tone={healthTone(agent.health)} dot>
-                        {titleCase(agent.health)}
-                      </StatusPill>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-snug text-slate-500">
-                      {AGENT_DESCRIPTIONS[agent.agent] ??
-                        (String(agent.health).toUpperCase() === "READY"
-                          ? "Operating normally"
-                          : "Agent status unavailable")}
-                    </p>
-                    {isNumber(agent.latency_ms) && (
-                      <p className="mt-1 font-mono text-[10px] text-slate-400">
-                        latency {agent.latency_ms.toFixed(1)} ms
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </Panel>
+      {/* Map + agents */}
+      <div className="mt-5 grid gap-4 xl:grid-cols-12">
+        <Panel
+          className="xl:col-span-8"
+          title="Live city map"
+          subtitle="SUMO network, live vehicles, signals, congestion, emergency routes and parking zones"
+          actions={
+            <Link to="/map" className="btn-ghost h-8 px-2.5 text-xs">
+              Open City Map
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          }
+          flush
+        >
+          <LiveMap layers={DEFAULT_LAYERS} height="clamp(360px, 52vh, 560px)" className="border-t border-line" />
+        </Panel>
 
-            {/* Live traffic + emergency */}
-            <div className="space-y-4">
-              <Panel
-                title="Traffic snapshot"
-                actions={
-                  traffic ? (
-                    <StatusPill tone={levelTone(traffic.congestion_level)}>
-                      {titleCase(traffic.congestion_level)}
-                    </StatusPill>
-                  ) : null
-                }
-              >
-                {traffic ? (
-                  <dl className="space-y-2 text-sm">
-                    <Row label="Vehicles in network">
-                      <span className="font-mono text-slate-800">{int(traffic.vehicle_count)}</span>
-                    </Row>
-                    <Row label="Mean speed">
-                      <span className="font-mono text-slate-800">
-                        {num(traffic.average_speed_mps)} m/s
-                      </span>
-                    </Row>
-                    <Row label="Congested junctions">
-                      <span className="font-mono text-slate-800">
-                        {traffic.congested_junctions.length}
-                      </span>
-                    </Row>
-                    <Row label="Signalised junctions tracked">
-                      <span className="font-mono text-slate-800">
-                        {Object.keys(traffic.junction_levels).length}
-                      </span>
-                    </Row>
-                  </dl>
-                ) : (
-                  <p className="text-xs text-slate-500">
-                    No traffic snapshot yet. Start the simulation and advance at least one decision
-                    interval.
-                  </p>
-                )}
-              </Panel>
-
-              <Panel
-                title="Emergency"
-                actions={
-                  <StatusPill tone={activeEmergencies.length ? "bad" : "neutral"} dot>
-                    {activeEmergencies.length} active
-                  </StatusPill>
-                }
-              >
-                {activeEmergencies.length === 0 ? (
-                  <p className="text-xs text-slate-500">No active emergency vehicles.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {activeEmergencies.slice(0, 3).map((vehicle) => (
-                      <li
-                        key={`${vehicle.event_id}-${vehicle.vehicle_id}`}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/20 bg-rose-500/[0.06] px-2.5 py-2"
-                      >
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-red-700">
-                          <Siren className="h-3.5 w-3.5" aria-hidden />
-                          {vehicle.vehicle_id}
-                        </span>
-                        <span className="font-mono text-[10px] text-red-700/80">
-                          {vehicle.tls_id ? `next ${vehicle.tls_id}` : "no TLS"}
-                          {isNumber(vehicle.eta_s) ? ` · ${vehicle.eta_s.toFixed(0)}s` : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Panel>
-            </div>
-          </div>
-
-          {/* Latest decision */}
-          <Panel
-            title="Latest orchestrator decision"
-            actions={
-              <Link to="/orchestrator" className="text-[11px] font-medium text-accent hover:underline">
-                Full log
-              </Link>
-            }
-          >
-            {latest ? (
-              <div className="grid gap-3 md:grid-cols-4">
-                <div>
-                  <p className="stat-label">Type</p>
-                  <p className="mt-1 text-sm font-medium text-slate-800">
-                    {titleCase(latest.decision_type)}
-                  </p>
-                </div>
-                <div>
-                  <p className="stat-label">Source</p>
-                  <p className="mt-1 text-sm text-slate-800">
-                    {latest.source_agent ? agentLabel(latest.source_agent) : EMPTY}
-                  </p>
-                </div>
-                <div>
-                  <p className="stat-label">Validation</p>
-                  <p className="mt-1">
-                    <StatusPill
-                      tone={
-                        latest.validation
-                          ? latest.validation.valid
-                            ? "good"
-                            : "bad"
-                          : latest.applied
-                            ? "good"
-                            : "neutral"
-                      }
-                    >
-                      {latest.validation
-                        ? titleCase(latest.validation.status)
-                        : latest.applied
-                          ? "Applied"
-                          : "Unvalidated"}
-                    </StatusPill>
-                  </p>
-                </div>
-                <div>
-                  <p className="stat-label">Simulation time</p>
-                  <p className="mt-1 font-mono text-sm text-slate-800">
-                    {clock(latest.timestamp_s)}
-                  </p>
-                </div>
-                <div className="md:col-span-4">
-                  <p className="stat-label">Explanation</p>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-700">
-                    {latest.explanation || "No explanation recorded for this decision."}
-                  </p>
-                  {latest.rejected_reason && (
-                    <p className="mt-1 text-xs text-red-700">
-                      Rejected: {latest.rejected_reason}
-                    </p>
-                  )}
-                </div>
-              </div>
+        <div className="space-y-4 xl:col-span-4">
+          <Panel title="AI agent status" subtitle="Health as reported by the backend" bodyClassName="space-y-3">
+            {agentList.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">No agents registered yet. Start the simulation to initialise them.</p>
             ) : (
-              <p className="text-xs text-slate-500">
-                No decision has been produced yet. Decisions appear after the first control cycle
-                (every 5 simulation seconds).
-              </p>
+              agentList.map((agent) => <AgentCard key={agent.agent} agent={agent} compact />)
             )}
           </Panel>
 
-          {/* Quick stats row */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard
-              label="Parking free spaces"
-              value={int(parking?.total_available)}
-              icon={Car}
-              tone="good"
-              unavailable={!isNumber(parking?.total_available)}
-              hint={parking ? `of ${parking.total_capacity} spaces` : "No zone data yet"}
-            />
-            <StatCard
-              label="Parking search time"
-              value={num(metrics?.parking_search_time_s)}
-              unit="s"
-              icon={GaugeIcon}
-              unavailable={measured(metrics?.parking_search_time_s)}
-            />
-            <StatCard
-              label="Emergency travel time"
-              value={duration(metrics?.emergency_vehicle_travel_time_s)}
-              icon={Siren}
-              tone="warn"
-              unavailable={measured(metrics?.emergency_vehicle_travel_time_s)}
-            />
-            <StatCard
-              label="Priority response"
-              value={duration(metrics?.emergency_priority_response_time_s)}
-              icon={Activity}
-              tone="accent"
-              unavailable={measured(metrics?.emergency_priority_response_time_s)}
-              hint="Request → green"
-            />
-          </div>
-
+          <Panel title="Safety validation" subtitle="Every signal action is checked independently">
+            <div className="flex items-start gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ok/10 text-ok">
+                <ShieldCheck className="h-[18px] w-[18px]" aria-hidden />
+              </span>
+              <div className="min-w-0 text-xs leading-relaxed text-muted">
+                <p className="font-medium text-ink">Emergency priority never bypasses traffic safety validation.</p>
+                {safety ? (
+                  <p className="mt-1 font-mono tabular-nums">
+                    validated {safety.validated_actions} · rejected {safety.rejected_actions} · applied {safety.applied_actions} · applied without VALID{" "}
+                    <span className={safety.applied_without_valid_validation === 0 ? "text-ok" : "font-semibold text-bad"}>{safety.applied_without_valid_validation}</span>
+                  </p>
+                ) : (
+                  <p className="mt-1">Counters appear once the orchestrator has validated an action.</p>
+                )}
+              </div>
+            </div>
+          </Panel>
         </div>
-      </AsyncSection>
-    </div>
-  );
-}
+      </div>
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd>{children}</dd>
-    </div>
+      {/* Activity + analytics preview */}
+      <div className="mt-4 grid gap-4 xl:grid-cols-12">
+        <Panel className="xl:col-span-5" title="Recent activity" subtitle="Backend events and decisions, newest first" actions={<Link to="/orchestrator" className="text-xs font-medium text-brand hover:underline">All events</Link>}>
+          <EventTimeline
+            items={activity}
+            maxHeight="26rem"
+            emptyTitle="No activity yet"
+            emptyDescription="Events appear here as the agents publish them to the orchestrator."
+          />
+        </Panel>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:col-span-7">
+          <ChartCard title="Traffic trend" subtitle="Average waiting time and queue length" provenance="measured" footnote="Samples collected by this browser while it was open.">
+            <TrendChart
+              height={190}
+              compact
+              data={history}
+              series={[
+                { key: "waiting", label: "Waiting", unit: " s" },
+                { key: "queue", label: "Queue", unit: " m" },
+              ]}
+            />
+          </ChartCard>
+          <ChartCard title="Vehicle distribution" subtitle="Vehicles in the network now, by type" provenance="measured">
+            <DonutChart data={distribution} centerLabel="vehicles" height={150} emptyTitle="No vehicles in the network" emptyDescription="Shown while the simulation is running." />
+          </ChartCard>
+          <ChartCard title="Parking occupancy" subtitle="Per zone" provenance="measured">
+            <OccupancyChart zones={parkingState?.zones ?? []} height={190} />
+          </ChartCard>
+          <ChartCard title="Agent activity" subtitle="Events published per agent" provenance="measured" footnote={`${events.length} events loaded.`}>
+            <BarsChart data={agentActivity} height={190} emptyTitle="No agent events yet" emptyDescription="Counts come from /events." />
+          </ChartCard>
+        </div>
+      </div>
+
+      <p className="mt-5 flex items-center gap-1.5 text-[11px] text-muted">
+        <Activity className="h-3 w-3" aria-hidden />
+        Values marked Measured come from the SUMO simulation. Where the backend reports nothing, a dash is shown instead of a number.
+      </p>
+    </>
   );
 }

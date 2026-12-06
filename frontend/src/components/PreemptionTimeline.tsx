@@ -10,8 +10,8 @@ export function PreemptionTimeline({ stages }: { stages: Stage[] }) {
           <div className="flex flex-col items-center">
             {s.state === "done" && <CheckCircle2 className="h-5 w-5 shrink-0 text-ok" aria-label="completed" />}
             {s.state === "current" && <CircleDashed className="h-5 w-5 shrink-0 animate-pulse text-brand" aria-label="current stage" />}
-            {s.state === "pending" && <Circle className="h-5 w-5 shrink-0 text-neutral" aria-label="pending" />}
-            {s.state === "unavailable" && <HelpCircle className="h-5 w-5 shrink-0 text-neutral" aria-label="not observable" />}
+            {s.state === "pending" && <Circle className="h-5 w-5 shrink-0 text-faint" aria-label="pending" />}
+            {s.state === "unavailable" && <HelpCircle className="h-5 w-5 shrink-0 text-faint" aria-label="not observable" />}
             {s.state === "rejected" && <XCircle className="h-5 w-5 shrink-0 text-bad" aria-label="rejected by safety validator" />}
             {i < stages.length - 1 && <span className={`my-0.5 w-px flex-1 ${s.state === "done" ? "bg-ok/50" : "bg-line"}`} />}
           </div>

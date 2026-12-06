@@ -5,12 +5,16 @@ import networkJson from "../data/network.json";
 import type { NetworkData, ParkingAnalytics, ParkingRecommendation, ParkingZone } from "../lib/types";
 import { useAppData } from "../context/AppDataContext";
 import { getParkingAnalytics } from "../lib/services";
+import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
-import { StatusPill, levelTone } from "../components/StatusPill";
-import { EmptyBlock } from "../components/AsyncState";
+import { StatusBadge as StatusPill, levelTone } from "../components/ui/StatusBadge";
+import { EmptyState as EmptyBlock } from "../components/AsyncState";
+import { LiveMap } from "../components/map/LiveMap";
+import type { MapLayers, MapSelection } from "../components/map/layers";
 import { EMPTY, int, metres, pct } from "../lib/format";
 
 const network = networkJson as unknown as NetworkData;
+const ROUTE_LAYERS: MapLayers = { roads: true, congestion: true, signals: false, vehicles: false, emergency: false, parking: true };
 
 function crowFlies(ax: number, ay: number, bx: number, by: number): number {
   return Math.hypot(ax - bx, ay - by);
@@ -64,12 +68,18 @@ export function DriverAssistant() {
     })
     .sort((a, b) => (a.rec?.rank ?? 99) - (b.rec?.rank ?? 99) || (a.toDest ?? 1e9) - (b.toDest ?? 1e9));
 
+  const selectedRec = selected ? recById.get(selected) : undefined;
+  const mapSelection: MapSelection = selected ? { type: "zone", id: selected } : null;
+
   const top = recs.slice().sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))[0];
   const topZone = top ? zones.find((z) => z.zone_id === top.zone_id) : undefined;
 
   return (
-    <div className="mx-auto max-w-xl space-y-4">
-      <Panel title="Driver Parking Assistant" subtitle="Parking guidance from ParkSense, driven by the live simulation">
+    <>
+    <PageHeader title="Driver Assistant" subtitle="Parking guidance from ParkSense, driven by the live simulation." controls={false} />
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,34rem)_minmax(0,1fr)]">
+    <div className="space-y-4">
+      <Panel title="Your trip" subtitle="Parking guidance from ParkSense, driven by the live simulation">
         <div className="space-y-3">
           <label className="block text-xs font-medium text-muted">
             Your location (simulation junction)
@@ -83,7 +93,7 @@ export function DriverAssistant() {
               {network.destinations.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </label>
-          <p className="flex items-start gap-2 rounded-md border border-line bg-app p-2 text-[11px] text-muted">
+          <p className="flex items-start gap-2 rounded-md border border-line bg-surface-2 p-2 text-[11px] text-muted">
             <LocateOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
             GPS is not offered: the simulated city uses its own planar coordinates and has no latitude/longitude, so a phone
             location cannot be placed on it. Pick a junction instead (demonstration input).
@@ -92,13 +102,13 @@ export function DriverAssistant() {
       </Panel>
 
       {recommendationError && (
-        <p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <p role="status" className="rounded-md border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
           Could not refresh destination-specific recommendations: {recommendationError}. Showing the last available parking snapshot where possible.
         </p>
       )}
 
       {top && topZone ? (
-        <div role="status" className="flex items-start gap-3 rounded-lg border border-brand/30 bg-brand-soft p-3">
+        <div role="status" className="flex items-start gap-3 rounded-lg border border-brand/30 bg-brand/10 p-3">
           <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
           <div className="text-sm text-ink">
             <p className="font-semibold">Recommended parking: {top.name} — {int(top.available)} spaces available.</p>
@@ -139,7 +149,7 @@ export function DriverAssistant() {
                     </dl>
                   </button>
                   {isSel && (
-                    <div className="mt-3 space-y-2 rounded-md border border-line bg-app p-3 text-xs text-ink">
+                    <div className="mt-3 space-y-2 rounded-md border border-line bg-surface-2 p-3 text-xs text-ink">
                       <p className="font-semibold">Why {rec ? "ParkSense ranks it" : "it is listed"} this way</p>
                       <ul className="list-disc space-y-0.5 pl-4 text-muted">
                         <li>{int(zone.available)} of {int(zone.capacity)} spaces available ({pct(zone.occupancy_pct, 0)} occupied).</li>
@@ -181,6 +191,21 @@ export function DriverAssistant() {
         </p>
       </Panel>
     </div>
+
+    <Panel className="xl:sticky xl:top-20 xl:self-start" title="Route and zones" subtitle={selectedRec?.route_edges?.length ? `Connected SUMO path from ${startId}: ${selectedRec.route_edges.length} road edges` : "Select a zone to see its route when ParkSense reports one"} flush>
+      <LiveMap
+        layers={ROUTE_LAYERS}
+        selection={mapSelection}
+        onSelect={(sel) => setSelected(sel?.type === "zone" ? sel.id : null)}
+        highlightEdges={selectedRec?.route_edges ?? []}
+        highlightZoneId={selected}
+        height="clamp(340px, 60vh, 560px)"
+        className="border-t border-line"
+        legend={false}
+      />
+    </Panel>
+    </div>
+    </>
   );
 }
 

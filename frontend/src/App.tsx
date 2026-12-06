@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { Layout } from "./components/Layout";
+import { AppLayout } from "./components/AppLayout";
 import { Overview } from "./pages/Overview";
 import { CityMap } from "./pages/CityMap";
 import { TrafficMind } from "./pages/TrafficMind";
@@ -8,11 +8,12 @@ import { ParkSense } from "./pages/ParkSense";
 import { Orchestrator } from "./pages/Orchestrator";
 import { Analytics } from "./pages/Analytics";
 import { DriverAssistant } from "./pages/DriverAssistant";
+import { Settings } from "./pages/Settings";
 
 export default function App() {
   return (
     <Routes>
-      <Route element={<Layout />}>
+      <Route element={<AppLayout />}>
         <Route path="/" element={<Overview />} />
         <Route path="/map" element={<CityMap />} />
         <Route path="/traffic" element={<TrafficMind />} />
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/orchestrator" element={<Orchestrator />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/driver" element={<DriverAssistant />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

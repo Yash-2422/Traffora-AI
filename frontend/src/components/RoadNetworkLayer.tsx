@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Marker, Polygon, Polyline, Tooltip } from "react-leaflet";
 import L from "leaflet";
 import type { NetworkData, SignalSnapshot } from "../lib/types";
+import type { ThemeColors } from "../theme/useThemeColors";
 
 type Point = [number, number];
 type Congestion = Record<string, string>;
@@ -15,15 +16,12 @@ interface Props {
   junctionLevels: Congestion;
   vehicleCounts: Record<string, number>;
   signals: Record<string, SignalSnapshot>;
+  /** Theme colours (roads, markings, congestion). Changing theme re-colours the existing geometry. */
+  colors: ThemeColors;
+  /** Colour roads and junctions by TrafficMind's congestion level. Off = plain road surface. */
+  showCongestion?: boolean;
+  showSignals?: boolean;
 }
-
-const ROAD = "#435163";
-const CONNECTOR = "#3B4858";
-const LEVEL_COLOR: Record<string, string> = {
-  LOW: "#16A34A",
-  MEDIUM: "#D97706",
-  HIGH: "#DC2626",
-};
 
 function laneOffsets(shape: Point[], width: number): [Point[], Point[]] {
   if (shape.length < 2) return [shape, shape];
@@ -93,6 +91,9 @@ function signalIcon(color: "red" | "amber" | "green") {
 export function RoadNetworkLayer({
   network,
   showRoads,
+  colors,
+  showCongestion = true,
+  showSignals = true,
   edgeLevels,
   edgeDensity,
   edgeOccupancy,
@@ -161,20 +162,23 @@ export function RoadNetworkLayer({
     return heads;
   }, [network.edges, network.tlsLinks, signals]);
 
+  const LEVEL_COLOR: Record<string, string> = { LOW: colors.ok, MEDIUM: colors.warn, HIGH: colors.bad };
+  const levelOf = (value: string | undefined) => (showCongestion && value ? LEVEL_COLOR[value.toUpperCase()] : undefined);
+
   return (
     <>
       {showRoads && lanes.filter((lane) => !lane.internal && lane.shape.length > 1).map((lane) => {
         const congestion = edgeLevels[lane.edge_id];
-        const color = LEVEL_COLOR[congestion?.toUpperCase()] ?? ROAD;
+        const color = levelOf(congestion) ?? colors.mapRoad;
         return (
           <Polygon
             key={`lane-${lane.id}`}
             positions={polygonPositions(lane.shape, lane.width_m)}
             pathOptions={{
-              color: "#263442",
+              color: colors.mapRoadEdge,
               weight: 0.7,
               fillColor: color,
-              fillOpacity: congestion ? 0.9 : 0.94,
+              fillOpacity: showCongestion && congestion ? 0.92 : 0.96,
               lineJoin: "round",
             }}
           >
@@ -199,10 +203,10 @@ export function RoadNetworkLayer({
             key={`junction-${junction.id}`}
             positions={linePositions(junction.shape!)}
             pathOptions={{
-              color: "#263442",
+              color: colors.mapRoadEdge,
               weight: 1,
-              fillColor: level ? (LEVEL_COLOR[level.toUpperCase()] ?? "#344252") : "#344252",
-              fillOpacity: level ? 0.88 : 0.98,
+              fillColor: levelOf(level) ?? colors.mapJunction,
+              fillOpacity: showCongestion && level ? 0.88 : 0.98,
               lineJoin: "round",
             }}
           >
@@ -216,9 +220,9 @@ export function RoadNetworkLayer({
           key={`connector-${connection.id}`}
           positions={polygonPositions(connection.shape, connection.width_m)}
           pathOptions={{
-            color: "#263442",
+            color: colors.mapRoadEdge,
             weight: 0.5,
-            fillColor: CONNECTOR,
+            fillColor: colors.mapConnector,
             fillOpacity: 0.98,
             lineJoin: "round",
           }}
@@ -240,16 +244,16 @@ export function RoadNetworkLayer({
             key={`lane-mark-${edgeId}-${marking.key}`}
             positions={linePositions(marking.shape)}
             pathOptions={{
-              color: "#E2E8F0",
+              color: colors.mapMarking,
               weight: marking.outer ? 1 : 0.6,
-              opacity: marking.outer ? 0.9 : 0.72,
+              opacity: marking.outer ? 0.85 : 0.7,
               dashArray: marking.outer ? undefined : "5 8",
             }}
           />
         ));
       })}
 
-      {signalHeads.map((head) => (
+      {showSignals && signalHeads.map((head) => (
         <Marker key={head.key} position={head.position} icon={head.icon} interactive>
           <Tooltip direction="top" offset={[0, -8]}>
             {head.tlsId} · {head.approach} approach · SUMO links: {head.raw || "not reported"}

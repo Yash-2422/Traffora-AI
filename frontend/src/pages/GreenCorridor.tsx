@@ -1,135 +1,113 @@
-import { Ambulance, Clock, Route, ShieldCheck, Siren, Timer } from "lucide-react";
+import { useState } from "react";
+import { Ambulance, Clock, ShieldCheck, ShieldX, Siren, Timer } from "lucide-react";
 import { useAppData } from "../context/AppDataContext";
-import { Panel } from "../components/Panel";
-import { StatCard } from "../components/StatCard";
-import { StatusPill } from "../components/StatusPill";
-import { AsyncSection, EmptyBlock } from "../components/AsyncState";
-import { EmergencyCenter } from "../components/EmergencyCenter";
-import { EmergencyEventTimeline } from "../components/EmergencyEventTimeline";
 import { actionStage, activeEmergencyVehicles } from "../lib/derive";
 import { EMPTY, clock, duration, int, isNumber, metres, priorityLabel, titleCase } from "../lib/format";
+import { PageHeader } from "../components/PageHeader";
+import { Panel } from "../components/Panel";
+import { AsyncSection, EmptyState } from "../components/AsyncState";
+import { EmergencyCenter } from "../components/EmergencyCenter";
+import { EmergencyEventTimeline } from "../components/EmergencyEventTimeline";
+import { MetricCard } from "../components/ui/MetricCard";
+import { StatusBadge } from "../components/ui/StatusBadge";
+import { Fact } from "../components/ui/KeyValue";
+import { LiveMap } from "../components/map/LiveMap";
+import type { MapLayers, MapSelection } from "../components/map/layers";
+import type { EmergencyVehicle } from "../lib/types";
+
+// The emergency view of the shared map: network, signals, emergency routes and vehicles; no congestion or parking clutter.
+const EMERGENCY_LAYERS: MapLayers = { roads: true, congestion: false, signals: true, vehicles: true, emergency: true, parking: false };
+const isDone = (v: EmergencyVehicle) => ["ARRIVED", "CLEARED"].includes(v.status.toUpperCase());
 
 export function GreenCorridor() {
   const { emergency, cityState, status, decisions, metrics, loading, error, refresh } = useAppData();
+  const [selection, setSelection] = useState<MapSelection>(null);
 
-  // `/emergency` merges live vehicles and recorded events into one array; the
-  // service already split them. Fall back to city-state for the vehicle list.
+  // /emergency already splits live vehicles from recorded events; city-state is the fallback for the vehicle list.
   const vehicles = emergency.vehicles.length > 0 ? emergency.vehicles : cityState?.emergency_vehicles ?? [];
   const events = emergency.events;
+  const active = activeEmergencyVehicles(vehicles, Boolean(status?.running && cityState?.simulation_running));
+  const completed = vehicles.filter(isDone);
 
-  const priorityDecisions = decisions.filter(
-    (decision) =>
-      decision.decision_type === "EMERGENCY_PRIORITY" || decision.source_agent === "green_corridor"
-  );
-
+  const priorityDecisions = decisions.filter((d) => d.decision_type === "EMERGENCY_PRIORITY" || d.source_agent === "green_corridor");
   const priorityActions = priorityDecisions.flatMap((d) => d.signal_actions);
-  const approvals = priorityActions.filter((a) => actionStage(a) === "applied");
-  const rejections = priorityActions.filter((a) => actionStage(a) === "rejected");
-  const activeVehicles = activeEmergencyVehicles(
-    vehicles,
-    Boolean(status?.running && cityState?.simulation_running),
-  );
+  const applied = priorityActions.filter((a) => actionStage(a) === "applied").length;
+  const rejected = priorityActions.filter((a) => actionStage(a) === "rejected").length;
+  const appliedWithout = metrics?.safety?.applied_without_valid_validation;
 
   return (
-    <div className="space-y-4">
+    <>
+      <PageHeader
+        title="GreenCorridor"
+        subtitle="Emergency operations: detection, route tracking and safety-validated signal priority."
+        meta={
+          <>
+            <StatusBadge tone={active.length ? "bad" : "good"} dot pulse={active.length > 0}>
+              {active.length ? `${active.length} active emergency` : "No active emergency"}
+            </StatusBadge>
+            <StatusBadge tone={appliedWithout === 0 ? "good" : appliedWithout === undefined ? "neutral" : "bad"}>
+              <ShieldCheck className="h-3 w-3" aria-hidden />
+              Applied without VALID approval: {appliedWithout === undefined ? EMPTY : appliedWithout}
+            </StatusBadge>
+          </>
+        }
+      />
+
       <AsyncSection loading={loading && !emergency && !cityState} error={error && !cityState ? error : null} onRetry={refresh}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-            <StatCard
-              label="Active emergency vehicles"
-              value={int(activeVehicles.length)}
-              icon={Ambulance}
-              tone={activeVehicles.length > 0 ? "bad" : "good"}
-              hint="Reported by GreenCorridor"
-            />
-            <StatCard
-              label="Priority requests"
-              value={int(priorityDecisions.length)}
-              icon={Siren}
-              hint="P1 decisions in the decision log"
-            />
-            <StatCard
-              label="Priority actions applied"
-              value={int(approvals.length)}
-              icon={ShieldCheck}
-              tone={approvals.length > 0 ? "good" : "default"}
-              hint="Validated, then applied to SUMO"
-            />
-            <StatCard
-              label="Priority actions rejected"
-              value={int(rejections.length)}
-              icon={ShieldCheck}
-              tone={rejections.length > 0 ? "warn" : "default"}
-              hint="Failed validation"
-            />
-            <StatCard
-              label="Emergency travel time"
-              value={duration(metrics?.emergency_vehicle_travel_time_s)}
-              icon={Timer}
-              unavailable={!isNumber(metrics?.emergency_vehicle_travel_time_s)}
-              hint="GET /metrics"
-            />
-            <StatCard
-              label="Priority response time"
-              value={duration(metrics?.emergency_priority_response_time_s)}
-              icon={Clock}
-              unavailable={!isNumber(metrics?.emergency_priority_response_time_s)}
-              hint="Request to green phase"
-            />
+            <MetricCard label="Active emergencies" icon={Ambulance} tone={active.length ? "bad" : "good"} value={int(active.length)} hint="Reported by GreenCorridor" />
+            <MetricCard label="Completed journeys" icon={ShieldCheck} value={int(completed.length)} hint="Status ARRIVED or CLEARED" />
+            <MetricCard label="Priority requests" icon={Siren} value={int(priorityDecisions.length)} hint="Emergency-priority decisions" />
+            <MetricCard label="Actions applied" icon={ShieldCheck} tone={applied ? "good" : "default"} value={int(applied)} hint="Validated, then sent to SUMO" />
+            <MetricCard label="Actions rejected" icon={ShieldX} tone={rejected ? "warn" : "default"} value={int(rejected)} hint="Refused by the safety validator" />
+            <MetricCard label="Priority response" icon={Clock} value={duration(metrics?.emergency_priority_response_time_s)} unavailable={!isNumber(metrics?.emergency_priority_response_time_s)} hint="Request to green phase" />
           </div>
 
-          <Panel
-            title="Emergency vehicles"
-            subtitle="Active vehicles and journeys already finished, with their route edges"
-            actions={<StatusPill tone={activeVehicles.length ? "bad" : "good"} dot>{activeVehicles.length} active</StatusPill>}
-          >
-            {vehicles.length === 0 ? (
-              <EmptyBlock
-                title="No emergency vehicles reported"
-                description="GreenCorridor publishes a vehicle only when an emergency is detected in the simulation. Nothing is simulated or mocked here."
-              />
-            ) : (
-              <div className="grid gap-3 lg:grid-cols-2">
-                {vehicles.map((vehicle) => (
-                  <article
-                    key={vehicle.vehicle_id}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Siren className="h-4 w-4 text-red-600" aria-hidden />
-                        <span className="font-mono text-sm font-semibold text-slate-900">{vehicle.vehicle_id}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <StatusPill tone="bad">{priorityLabel(vehicle.priority)}</StatusPill>
-                        <StatusPill tone={vehicle.status.toUpperCase() === "ARRIVED" ? "good" : "warn"}>
-                          {titleCase(vehicle.status)}
-                        </StatusPill>
-                      </div>
-                    </div>
+          <div className="grid gap-4 xl:grid-cols-12">
+            <Panel
+              className="xl:col-span-7"
+              title="Emergency operations map"
+              subtitle="Emergency vehicle, SUMO route and next priority junction"
+              flush
+            >
+              <LiveMap layers={EMERGENCY_LAYERS} selection={selection} onSelect={setSelection} height="clamp(360px, 52vh, 540px)" className="border-t border-line" legend={false} />
+            </Panel>
 
-                    <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-                      <Field label="Event" value={vehicle.event_id} mono />
-                      <Field label="Sim time" value={clock(vehicle.timestamp_s)} mono />
-                      <Field label="Target junction" value={vehicle.tls_id ?? EMPTY} mono />
-                      <Field label="Distance" value={metres(vehicle.distance_m)} mono />
-                      <Field label="ETA" value={duration(vehicle.eta_s)} mono />
-                      <Field label="Route edges" value={int(vehicle.route.length)} mono />
-                    </dl>
-
-                    {vehicle.route.length > 0 && (
-                      <div className="mt-2">
-                        <p className="text-[10px] uppercase tracking-[0.12em] text-slate-500">Route</p>
-                        <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-slate-500">
-                          {vehicle.route.join(" → ")}
-                        </p>
+            <Panel
+              className="xl:col-span-5"
+              title="Emergency vehicles"
+              subtitle="Active and finished journeys"
+              actions={<StatusBadge tone={active.length ? "bad" : "good"} dot>{active.length} active</StatusBadge>}
+            >
+              {vehicles.length === 0 ? (
+                <EmptyState compact title="No emergency vehicles reported" description="GreenCorridor publishes a vehicle only when an emergency is detected in the simulation. Nothing is mocked here." />
+              ) : (
+                <ul className="max-h-[27rem] space-y-3 overflow-y-auto pr-1">
+                  {vehicles.map((v) => (
+                    <li key={v.vehicle_id} className="rounded-xl border border-line bg-surface-2 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-2"><Siren className="h-4 w-4 text-bad" aria-hidden /><span className="font-mono text-sm font-semibold text-ink">{v.vehicle_id}</span></span>
+                        <span className="flex items-center gap-1.5">
+                          <StatusBadge tone="bad">{priorityLabel(v.priority)}</StatusBadge>
+                          <StatusBadge tone={isDone(v) ? "good" : "warn"}>{titleCase(v.status)}</StatusBadge>
+                        </span>
                       </div>
-                    )}
-                  </article>
-                ))}
-              </div>
-            )}
-          </Panel>
+                      <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
+                        <Fact label="Sim time" value={clock(v.timestamp_s)} />
+                        <Fact label="Target junction" value={v.tls_id ?? EMPTY} />
+                        <Fact label="Distance" value={metres(v.distance_m)} />
+                        <Fact label="ETA" value={duration(v.eta_s)} />
+                        <Fact label="Route edges" value={int(v.route.length)} />
+                        <Fact label="Event" value={v.event_id} />
+                      </dl>
+                      {v.route.length > 0 && <p className="mt-2 break-all font-mono text-[11px] leading-relaxed text-muted">{v.route.join(" → ")}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
 
           <EmergencyCenter
             vehicles={vehicles}
@@ -140,107 +118,47 @@ export function GreenCorridor() {
             metrics={metrics}
           />
 
-          <EmergencyEventTimeline
-            vehicles={vehicles}
-            events={events}
-            decisions={decisions}
-            signalHistory={cityState?.signal_history ?? []}
-          />
+          <EmergencyEventTimeline vehicles={vehicles} events={events} decisions={decisions} signalHistory={cityState?.signal_history ?? []} />
 
-          <div className="grid gap-4">
-            <Panel
-              title="Priority requests & approvals"
-              subtitle="EMERGENCY_PRIORITY decisions"
-              actions={<StatusPill tone="info">{priorityDecisions.length}</StatusPill>}
-            >
-              {priorityDecisions.length === 0 ? (
-                <EmptyBlock
-                  title="No priority requests yet"
-                  description="A request appears here once GreenCorridor raises an emergency event and the orchestrator evaluates it."
-                />
-              ) : (
-                <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-                  {priorityDecisions.slice(0, 40).map((decision) => (
-                    <div key={decision.decision_id} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusPill tone={decision.applied ? "good" : decision.validation?.status === "REJECTED" ? "bad" : "neutral"}>
-                          {decision.applied ? "Applied" : decision.validation?.status === "REJECTED" ? "Rejected" : "Not applied"}
-                        </StatusPill>
-                        <span className="font-mono text-[10px] text-slate-500">t={clock(decision.timestamp_s)}</span>
-                        {decision.validation && (
-                          <StatusPill tone={decision.validation.valid ? "good" : "bad"}>
-                            {titleCase(decision.validation.status)}
-                          </StatusPill>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs leading-snug text-slate-700">
-                        {decision.explanation || "No explanation recorded."}
-                      </p>
-                      {decision.signal_actions.length > 0 && (
-                        <ul className="mt-1.5 space-y-0.5">
-                          {decision.signal_actions.map((action) => (
-                            <li key={action.action_id} className="font-mono text-[10px] text-slate-500">
-                              {action.tls_id} · {action.kind ?? action.action_type} · {action.duration_s != null ? `${action.duration_s.toFixed(0)}s` : "—"}
-                              {action.emergency_vehicle_id ? ` · ${action.emergency_vehicle_id}` : ""}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {decision.validation?.reasons.length ? (
-                        <p className={`mt-1 text-[10px] ${decision.validation.valid ? "text-muted" : "text-amber-700"}`}>
-                          {decision.validation.reasons.join(" · ")}
-                        </p>
-                      ) : null}
-                      {decision.rejected_reason && (
-                        <p className="mt-1 text-[10px] text-red-700">{decision.rejected_reason}</p>
-                      )}
+          <Panel title="Priority requests and approvals" subtitle="Emergency-priority decisions" actions={<StatusBadge tone="info">{priorityDecisions.length}</StatusBadge>}>
+            {priorityDecisions.length === 0 ? (
+              <EmptyState compact title="No priority requests yet" description="A request appears once GreenCorridor raises an emergency event and the orchestrator evaluates it." />
+            ) : (
+              <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                {priorityDecisions.slice(0, 40).map((d) => (
+                  <li key={d.decision_id} className="rounded-xl border border-line bg-surface-2 p-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge tone={d.applied ? "good" : d.validation?.status === "REJECTED" ? "bad" : "neutral"}>
+                        {d.applied ? "Applied" : d.validation?.status === "REJECTED" ? "Rejected" : "Not applied"}
+                      </StatusBadge>
+                      {d.validation && <StatusBadge tone={d.validation.valid ? "good" : "bad"}>{titleCase(d.validation.status)}</StatusBadge>}
+                      <span className="ml-auto font-mono text-[11px] text-muted">t = {clock(d.timestamp_s)}</span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </Panel>
-          </div>
-
-          <Panel title="How this page gets its data" subtitle="No mock emergencies">
-            <ul className="space-y-1.5 text-xs leading-relaxed text-slate-500">
-              <li className="flex gap-2">
-                <Route className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-
-              <span><span>Vehicles come from <code className="font-mono text-slate-700">GET /emergency</code> (live
-                vehicles) with <code className="font-mono text-slate-700">city-state.emergency_vehicles</code> as
-                a fallback. Routes are the edge IDs the agent actually reported.</span></span>
-
-            </li>
-              <li className="flex gap-2">
-                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-
-              <span><span>Applied and rejected counts are per signal action in the <code className="font-mono text-slate-700">EMERGENCY_PRIORITY</code>{" "}
-                decisions: applied means validated and sent to SUMO; rejected means the safety validator refused it.</span></span>
-
-            </li>
-              <li className="flex gap-2">
-                <Timer className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-
-              <span><span>Travel and response times are read verbatim from{" "}
-                <code className="font-mono text-slate-700">GET /metrics</code>. When the backend reports{" "}
-                <code className="font-mono text-slate-700">null</code> the card shows an em dash.</span></span>
-
-            </li>
-            </ul>
+                    <p className="mt-1.5 text-xs leading-snug text-ink">{d.explanation || "No explanation recorded."}</p>
+                    {d.signal_actions.length > 0 && (
+                      <ul className="mt-1.5 space-y-0.5">
+                        {d.signal_actions.map((a) => (
+                          <li key={a.action_id} className="font-mono text-[11px] text-muted">
+                            {a.tls_id} · {a.kind ?? a.action_type} · {a.duration_s != null ? `${a.duration_s.toFixed(0)} s` : EMPTY}
+                            {a.emergency_vehicle_id ? ` · ${a.emergency_vehicle_id}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {d.validation?.reasons.length ? <p className={`mt-1 text-[11px] ${d.validation.valid ? "text-muted" : "text-warn"}`}>{d.validation.reasons.join(" · ")}</p> : null}
+                    {d.rejected_reason && <p className="mt-1 text-[11px] text-bad">{d.rejected_reason}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
+
+          <p className="flex items-start gap-1.5 text-[11px] text-muted">
+            <Timer className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+            Vehicles come from /emergency (city-state as fallback). Applied and rejected counts are per signal action; travel and response times are read from /metrics and shown as a dash when the backend reports none.
+          </p>
         </div>
       </AsyncSection>
-    </div>
-  );
-}
-
-function Field({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className={`truncate text-slate-700 ${mono ? "font-mono" : ""}`} title={value}>
-        {value}
-      </dd>
-    </div>
+    </>
   );
 }

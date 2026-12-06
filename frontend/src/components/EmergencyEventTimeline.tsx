@@ -121,15 +121,15 @@ export function EmergencyEventTimeline({ vehicles, events, decisions, signalHist
               : entry.status.includes("Applied") ? "good"
                 : entry.status.includes("Deferred") ? "warn" : "neutral";
             return (
-              <li key={entry.id} className="flex gap-3 border-b border-slate-100 py-2.5 last:border-0">
-                <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${entry.category === "event" ? "text-red-600" : "text-slate-500"}`} aria-hidden />
+              <li key={entry.id} className="flex gap-3 border-b border-line py-2.5 last:border-0">
+                <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${entry.category === "event" ? "text-bad" : "text-muted"}`} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[10px] text-slate-500">t={clock(entry.time)}</span>
-                    <span className="text-xs font-semibold text-slate-800">{entry.title}</span>
+                    <span className="font-mono text-[10px] text-muted">t={clock(entry.time)}</span>
+                    <span className="text-xs font-semibold text-ink">{entry.title}</span>
                     <StatusPill tone={tone}>{entry.status}</StatusPill>
                   </div>
-                  <p className="mt-1 break-words text-[11px] leading-relaxed text-slate-600">{entry.detail}</p>
+                  <p className="mt-1 break-words text-[11px] leading-relaxed text-ink">{entry.detail}</p>
                 </div>
               </li>
             );
