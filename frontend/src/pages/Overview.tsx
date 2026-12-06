@@ -22,6 +22,7 @@ import { OccupancyChart } from "../components/charts/OccupancyChart";
 import { LiveMap } from "../components/map/LiveMap";
 import { DEFAULT_LAYERS } from "../components/map/layers";
 import { agentLabel } from "../lib/format";
+import { VoicePanel } from "../components/voice/VoicePanel";
 
 const LEVEL_TONE: Record<string, MetricTone> = { LOW: "good", MEDIUM: "warn", HIGH: "bad" };
 
@@ -196,6 +197,9 @@ export function Overview() {
           </Panel>
         </div>
       </div>
+
+      {/* Voice communications */}
+      <div className="mt-4"><VoicePanel /></div>
 
       {/* Activity + analytics preview */}
       <div className="mt-4 grid gap-4 xl:grid-cols-12">

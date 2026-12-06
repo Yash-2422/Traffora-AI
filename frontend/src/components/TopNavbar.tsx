@@ -5,6 +5,7 @@ import { connectionState } from "../lib/connection";
 import { clock, timeOfDay } from "../lib/format";
 import { StatusBadge } from "./ui/StatusBadge";
 import { ThemeToggle } from "./ThemeToggle";
+import { VoiceAlertIndicator } from "./voice/VoiceAlertIndicator";
 
 export const PAGE_TITLES: Record<string, string> = {
   "/": "Overview",
@@ -15,6 +16,7 @@ export const PAGE_TITLES: Record<string, string> = {
   "/orchestrator": "Central Orchestrator",
   "/analytics": "Analytics",
   "/driver": "Driver Assistant",
+  "/voice": "Voice Control Center",
   "/settings": "Settings",
 };
 
@@ -73,6 +75,7 @@ export function TopNavbar({ onMenu }: { onMenu: () => void }) {
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
           </button>
+          <VoiceAlertIndicator />
           <ThemeToggle variant="menu" />
         </div>
       </div>

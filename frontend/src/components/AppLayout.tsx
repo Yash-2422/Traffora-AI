@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { TopNavbar } from "./TopNavbar";
+import { VoiceProvider } from "../context/VoiceContext";
 
 /** Application shell: collapsible sidebar, sticky top bar, scrolling content with a page-enter transition. */
 export function AppLayout() {
@@ -17,6 +18,7 @@ export function AppLayout() {
   const fullBleed = location.pathname === "/map";
 
   return (
+    <VoiceProvider>
     <div className="flex min-h-screen bg-app">
       <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -31,5 +33,6 @@ export function AppLayout() {
         )}
       </div>
     </div>
+    </VoiceProvider>
   );
 }

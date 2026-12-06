@@ -17,6 +17,7 @@ import { OccupancyChart } from "../components/charts/OccupancyChart";
 import { LiveMap } from "../components/map/LiveMap";
 import type { MapLayers, MapSelection } from "../components/map/layers";
 import type { ParkingZone } from "../lib/types";
+import { VoiceAgentSection } from "../components/voice/VoiceAgentSection";
 
 const PARKING_LAYERS: MapLayers = { roads: true, congestion: false, signals: false, vehicles: false, emergency: false, parking: true };
 
@@ -177,6 +178,8 @@ export function ParkSense() {
               </div>
             )}
           </Panel>
+
+          <VoiceAgentSection agent="park_sense" />
 
           <Panel title="Parking activity" subtitle="Events ParkSense observed, newest first" actions={<StatusBadge tone={running ? "good" : "neutral"} dot>{running ? "Live" : "Last snapshot"}</StatusBadge>}>
             <EventTimeline items={activity} maxHeight="22rem" emptyTitle="No parking activity recorded" emptyDescription="Entries and exits appear after ParkSense sees a change in a SUMO parking area." />

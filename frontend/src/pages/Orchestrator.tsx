@@ -14,6 +14,7 @@ import { DataTable, type Column } from "../components/ui/DataTable";
 import { EventTimeline } from "../components/ui/EventTimeline";
 import { StatusBadge, eventStatusTone } from "../components/ui/StatusBadge";
 import type { OrchestratorDecision, OrchestratorEvent } from "../lib/types";
+import { VoiceAgentSection } from "../components/voice/VoiceAgentSection";
 
 /** An agent counts as "active" in the diagram if it published an event within this many simulated seconds. */
 const ACTIVE_WINDOW_S = 10;
@@ -157,6 +158,8 @@ export function Orchestrator() {
               </Panel>
             </div>
           </div>
+
+          <VoiceAgentSection agent="orchestrator" />
 
           <Panel title="Agent registry" subtitle="Health and latency reported by each agent">
             {agentList.length === 0 ? (

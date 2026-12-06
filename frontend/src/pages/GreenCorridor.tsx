@@ -14,6 +14,7 @@ import { Fact } from "../components/ui/KeyValue";
 import { LiveMap } from "../components/map/LiveMap";
 import type { MapLayers, MapSelection } from "../components/map/layers";
 import type { EmergencyVehicle } from "../lib/types";
+import { VoiceAgentSection } from "../components/voice/VoiceAgentSection";
 
 // The emergency view of the shared map: network, signals, emergency routes and vehicles; no congestion or parking clutter.
 const EMERGENCY_LAYERS: MapLayers = { roads: true, congestion: false, signals: true, vehicles: true, emergency: true, parking: false };
@@ -108,6 +109,8 @@ export function GreenCorridor() {
               )}
             </Panel>
           </div>
+
+          <VoiceAgentSection agent="green_corridor" />
 
           <EmergencyCenter
             vehicles={vehicles}

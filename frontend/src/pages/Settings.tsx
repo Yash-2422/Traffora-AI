@@ -8,6 +8,8 @@ import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { KeyValue, KeyValueList } from "../components/ui/KeyValue";
+import { Link } from "react-router-dom";
+import { useVoice } from "../context/VoiceContext";
 
 const MODES: { id: ThemeMode; label: string; hint: string; icon: LucideIcon }[] = [
   { id: "light", label: "Light", hint: "Bright surfaces for well-lit rooms", icon: Sun },
@@ -33,6 +35,8 @@ export function Settings() {
   const { status, error, lastUpdated, pollIntervalMs } = useAppData();
   const conn = connectionState(error, lastUpdated);
   const config = status?.config ?? {};
+  const voice = useVoice();
+  const voiceSilent = !voice.settings.enabled || voice.settings.muted;
 
   return (
     <>
@@ -65,6 +69,23 @@ export function Settings() {
           <div className="space-y-3">
             <Toggle checked={sidebarCollapsed} onChange={setSidebarCollapsed} label="Collapse the sidebar" hint="Icons only on desktop. Remembered between visits." />
             <Toggle checked={reducedMotion} onChange={setReducedMotion} label="Reduce motion" hint="Turns off transitions and animations. Your system's reduced-motion setting is always respected." />
+          </div>
+        </Panel>
+
+        <Panel
+          title="Voice announcements"
+          subtitle="Spoken agent updates"
+          actions={<StatusBadge tone={!voice.supported ? "warn" : voiceSilent ? "neutral" : "good"} dot>{!voice.supported ? "Unsupported" : voiceSilent ? "Muted" : "On"}</StatusBadge>}
+        >
+          <Toggle
+            checked={voice.settings.enabled}
+            onChange={(v) => voice.manager.updateSettings({ enabled: v })}
+            label="Enable voice announcements"
+            hint="Language, voice, volume, speed, agents and levels are in the Voice Control Center."
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link to="/voice" className="btn-primary">Open Voice Control Center</Link>
+            <button type="button" className="btn-ghost" onClick={() => voice.manager.test()} disabled={!voice.supported}>Test voice</button>
           </div>
         </Panel>
 

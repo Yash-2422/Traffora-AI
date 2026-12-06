@@ -16,6 +16,7 @@ import { ProvenanceBadge, StatusBadge, levelTone } from "../components/ui/Status
 import { TrendChart } from "../components/charts/TrendChart";
 import { BarsChart } from "../components/charts/BarsChart";
 import type { JunctionTraffic, SignalAction } from "../lib/types";
+import { VoiceAgentSection } from "../components/voice/VoiceAgentSection";
 
 const LEVEL_TONE: Record<string, MetricTone> = { LOW: "good", MEDIUM: "warn", HIGH: "bad" };
 const LEVEL_RANK: Record<string, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
@@ -201,6 +202,8 @@ export function TrafficMind() {
               emptyDescription="Start the simulation so TrafficMind can publish junction levels."
             />
           </Panel>
+
+          <VoiceAgentSection agent="traffic_mind" />
 
           <div className="grid gap-4 xl:grid-cols-2">
             <Panel title="Signal decision history" subtitle="Decisions originated by TrafficMind" actions={<StatusBadge tone="info">{trafficDecisions.length}</StatusBadge>}>
